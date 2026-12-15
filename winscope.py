@@ -35,7 +35,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 DEFAULT_PORT = 8478   # NetScope is 8477
 MAX_EVENTS = 20000
 
@@ -358,11 +358,25 @@ def main(argv=None):
     ap.add_argument("--tray", action="store_true", help="run in the system tray")
     ap.add_argument("--quiet", action="store_true", help="don't open the browser at start")
     ap.add_argument("--demo", action="store_true", help="made-up events, nothing read from Windows")
+    ap.add_argument("--install-task", action="store_true",
+                    help="start WinScope as administrator at sign-in (needs an elevated prompt), then exit")
+    ap.add_argument("--remove-task", action="store_true", help="stop starting WinScope at sign-in, then exit")
     ap.add_argument("--version", action="version", version=f"WinScope {VERSION}")
     frozen_tray = getattr(sys, "frozen", False) and os.path.basename(sys.executable).lower().startswith("winscopetray")
     args = ap.parse_args(argv)
     if frozen_tray:
         args.tray = True
+    if args.install_task or args.remove_task:
+        import winscope_tray as T
+        ok, msg = T.install_task() if args.install_task else T.remove_task()
+        text = (("WinScope will start as administrator when you sign in:\n" + msg) if args.install_task
+                else "WinScope will no longer start when you sign in.") if ok else msg
+        print(text, flush=True)
+        # Started elevated from a shortcut or UAC, the console is ours and
+        # closes the moment we return: say it in a box too.
+        if T.owns_console() or args.tray:
+            T.message_box("WinScope", text, error=not ok)
+        return 0 if ok else 1
 
     store = EventStore()
     token = secrets.token_urlsafe(18)

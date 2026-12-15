@@ -41,8 +41,20 @@ on `http://127.0.0.1:8478` (NetScope is 8477) with a fresh access token each
 run. The tray menu opens it.
 
 Most of WinScope needs no administrator rights. The Security log does: use
-**Restart as administrator** in the tray menu. **Start with Windows** in the
-same menu adds a per-user Run entry.
+**Restart as administrator** in the tray menu.
+
+**Start with Windows** in the tray menu registers a scheduled task named
+`WinScope` that starts `WinScopeTray.exe --tray --quiet` as administrator at
+sign-in with no UAC prompt, the way NetScope's task does. Changing it needs
+WinScope to be running as administrator. From a prompt:
+
+```
+WinScope.exe --install-task      (run as administrator)
+WinScope.exe --remove-task
+```
+
+The task runs whatever file is at that path with full rights, so keep it in
+a folder only you control.
 
 ## The dashboard
 
@@ -75,5 +87,9 @@ python tests\test_winscope.py
 ```
 
 ## Version history
+
+**0.2.0**: Start with Windows is an elevated logon task, like NetScope's,
+so sign-ins are shown from the start. `--install-task`, `--remove-task`.
+The 0.1.0 Run entry is removed when the task is installed.
 
 **0.1.0**: first version.

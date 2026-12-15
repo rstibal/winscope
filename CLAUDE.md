@@ -14,7 +14,7 @@ winscope_ui.py         the whole dashboard as one PAGE_HTML string (+ FAVICON)
 winscope_eventlog.py   live Event Log subscriptions via wevtapi.dll (ctypes)
 winscope_classify.py   raw event -> kind, severity, title; drive-root folder hints
 winscope_watchers.py   processes, installed programs, startup entries, drives, drive roots
-winscope_tray.py       tray icon, Start with Windows, console hiding
+winscope_tray.py       tray icon, the elevated logon task, console hiding
 make_appicon.py        winscope.ico from the tray glyph
 tests/test_winscope.py
 build.bat              WinScope.exe (console) + WinScopeTray.exe (no console)
@@ -65,6 +65,17 @@ skipped.** They are the MSI parts the Installer events already report.
 **The side-panel callout is `.callout`, never `.note`.** `note` is a
 severity class on table cells; sharing the name painted a blue bar down the
 severity column.
+
+**Start with Windows is an elevated logon task, as NetScope's is (0.2.0).**
+0.1.0 used an HKCU Run entry, which starts WinScope without admin, so the
+Security log was missing until a manual restart. Rob asked for it "like
+NetScope": a task with `HighestAvailable`, written from XML (no 72-hour
+limit, no battery rules) via a file in `%SystemRoot%\Temp`. Installing it
+deletes the Run value so two copies never start. Rob was told the install
+folder (`C:\WinScope`, like `C:\NetScope`) is writable by Authenticated
+Users, so anything running as him could swap the .exe and be run elevated
+at sign-in; he chose to leave it as is, matching NetScope. Don't lock it
+down or move it unasked.
 
 ## Environment
 

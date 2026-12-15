@@ -6,9 +6,8 @@ The icon is drawn at runtime from the same glyph as the dashboard's wordmark
 (a window with NetScope's pulse inside), so there is no asset to keep in
 step. Like NetScope's it is static: blue while watching, grey while paused.
 
-Start with Windows is one HKCU Run value: per-user, no elevation, removable
-from the tray menu. WinScope doesn't need admin for most of what it shows,
-so it doesn't need NetScope's elevated logon task.
+Start with Windows is an elevated logon task named WinScope, as NetScope's
+is: no UAC prompt at sign-in, and the Security log is included.
 """
 
 from __future__ import annotations
@@ -18,9 +17,6 @@ import os
 import sys
 import threading
 import webbrowser
-
-RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_VALUE = "WinScope"
 
 try:
     from PIL import Image, ImageDraw
@@ -71,49 +67,190 @@ def show_console():
     return False
 
 
-def fatal_message(title, text):
+def message_box(title, text, error=True):
     try:
-        ctypes.windll.user32.MessageBoxW(0, text, title, 0x10 | 0x40000)
+        ctypes.windll.user32.MessageBoxW(0, text, title, (0x10 if error else 0x40) | 0x40000)
         return True
     except Exception:
         return False
 
 
+def fatal_message(title, text):
+    return message_box(title, text, error=True)
+
+
 # ---------------------------------------------------------------------------
-# Start with Windows
+# Start with Windows: an elevated logon task, as NetScope does it
+#
+# Windows won't elevate anything started from the Run key without a UAC
+# prompt at every sign-in. A scheduled task registered with HighestAvailable
+# starts with a full token and no prompt, and that is what NetScope uses.
+# Written from XML so the 72-hour execution limit and the battery rules can
+# be switched off. 0.1.0 used a Run entry; installing the task removes it so
+# the two never both start a copy.
 # ---------------------------------------------------------------------------
 
-def _launch_command(extra_args=("--tray", "--quiet")):
-    if getattr(sys, "frozen", False):
-        base = f'"{sys.executable}"'
-    else:
-        # pythonw, so a sign-in doesn't flash a console window up.
-        exe = sys.executable
-        w = os.path.join(os.path.dirname(exe), "pythonw.exe")
-        base = f'"{w if os.path.exists(w) else exe}" "{os.path.abspath(sys.argv[0])}"'
-    return base + "".join(" " + a for a in extra_args)
+TASK_NAME = "WinScope"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_VALUE = "WinScope"
+TASK_ARGS = ("--tray", "--quiet")
+
+TASK_XML = """<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Author>{user}</Author>
+    <Description>Starts WinScope in the notification area at logon.</Description>
+    <URI>\\{task}</URI>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{user}</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{user}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{command}</Command>
+      <Arguments>{arguments}</Arguments>
+      <WorkingDirectory>{workdir}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"""
 
 
-def autostart_enabled():
+def is_admin():
     try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, RUN_VALUE)
-            return True
-    except OSError:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
         return False
 
 
-def set_autostart(on):
-    import winreg
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-        if on:
-            winreg.SetValueEx(k, RUN_VALUE, 0, winreg.REG_SZ, _launch_command())
-        else:
-            try:
-                winreg.DeleteValue(k, RUN_VALUE)
-            except FileNotFoundError:
-                pass
+def _current_user():
+    domain = os.environ.get("USERDOMAIN", "")
+    user = os.environ.get("USERNAME", "")
+    return f"{domain}\\{user}" if domain and user else (user or "")
+
+
+def _exe_and_args(extra_args=TASK_ARGS):
+    """(command, arguments, workdir). Prefers WinScopeTray.exe beside us, so a
+    sign-in never flashes a console; pythonw.exe when running from source."""
+    if getattr(sys, "frozen", False):
+        exe = sys.executable
+        twin = os.path.join(os.path.dirname(exe), "WinScopeTray.exe")
+        if os.path.basename(exe).lower() != "winscopetray.exe" and os.path.exists(twin):
+            exe = twin
+        args = list(extra_args)
+        workdir = os.path.dirname(exe)
+    else:
+        w = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        exe = w if os.path.exists(w) else sys.executable
+        args = [os.path.abspath(sys.argv[0])] + list(extra_args)
+        workdir = os.path.dirname(os.path.abspath(sys.argv[0]))
+    return exe, " ".join(f'"{a}"' if " " in a else a for a in args), workdir
+
+
+def _run(cmd):
+    import subprocess
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        out = (p.stdout or b"").decode("utf-8", "replace") + (p.stderr or b"").decode("utf-8", "replace")
+        return p.returncode, out.strip()
+    except Exception as exc:
+        return -1, str(exc)
+
+
+_task_cache = {"at": 0.0, "value": None}
+
+
+def task_exists(max_age=10.0):
+    """Cached: the tray menu asks every time it opens, and this runs schtasks."""
+    import time
+    if _task_cache["value"] is not None and time.time() - _task_cache["at"] < max_age:
+        return _task_cache["value"]
+    code, _ = _run(["schtasks", "/Query", "/TN", TASK_NAME])
+    _task_cache.update(at=time.time(), value=(code == 0))
+    return code == 0
+
+
+def _remove_run_entry():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, RUN_VALUE)
+    except OSError:
+        pass
+
+
+def install_task(extra_args=TASK_ARGS):
+    """Register the elevated logon task. Needs an elevated process."""
+    import tempfile
+    from xml.sax.saxutils import escape
+    if not is_admin():
+        return False, "Creating a task that runs as administrator needs administrator rights."
+    exe, args, workdir = _exe_and_args(extra_args)
+    user = _current_user()
+    if not user:
+        return False, "Could not tell who the current user is."
+    xml = TASK_XML.format(task=escape(TASK_NAME), user=escape(user), command=escape(exe),
+                          arguments=escape(args), workdir=escape(workdir))
+    # Written in the Windows temp folder, not the user's: a program running as
+    # the user could otherwise swap the file before the elevated schtasks reads it.
+    try:
+        fd, path = tempfile.mkstemp(suffix=".xml", dir=os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Temp"))
+    except OSError:
+        fd, path = tempfile.mkstemp(suffix=".xml")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(xml.encode("utf-16"))
+        code, out = _run(["schtasks", "/Create", "/TN", TASK_NAME, "/XML", path, "/F"])
+        _task_cache["value"] = None
+        if code != 0:
+            return False, out or f"schtasks exited {code}"
+        _remove_run_entry()
+        return True, f"{exe} {args}"
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def remove_task():
+    code, out = _run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"])
+    _task_cache["value"] = None
+    _remove_run_entry()
+    if code != 0 and "cannot find" not in out.lower():
+        return False, ("Removing the task needs administrator rights." if not is_admin()
+                       else out or f"schtasks exited {code}")
+    return True, ""
 
 
 # ---------------------------------------------------------------------------
@@ -180,7 +317,9 @@ class Tray:
         self._apply(self.status_fn() or {})
 
     def _autostart(self, *_):
-        set_autostart(not autostart_enabled())
+        ok, msg = remove_task() if task_exists(0) else install_task()
+        if not ok:
+            fatal_message("WinScope", msg + ("\n\nUse Restart as administrator first." if not is_admin() else ""))
 
     def _elevate(self, *_):
         if self.on_elevate and self.on_elevate():
@@ -219,7 +358,7 @@ class Tray:
             pystray.MenuItem(lambda _: "Resume watching" if self.state == "off" else "Pause watching",
                              self._toggle),
             pystray.MenuItem("Start with Windows", self._autostart,
-                             checked=lambda _: autostart_enabled()),
+                             checked=lambda _: task_exists()),
         ]
         if self.on_elevate:
             items.append(pystray.MenuItem("Restart as administrator", self._elevate))

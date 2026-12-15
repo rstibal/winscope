@@ -147,6 +147,25 @@ class TestLiveLog(unittest.TestCase):
         self.assertTrue(got, "a day of the Application log should hold something")
 
 
+class TestTask(unittest.TestCase):
+    def test_task_xml_is_valid_and_elevated(self):
+        import winscope_tray as T
+        x = T.TASK_XML.format(task="WinScope", user="PC\\me", command=r"C:\WinScope\WinScopeTray.exe",
+                              arguments="--tray --quiet", workdir=r"C:\WinScope")
+        doc = xml.dom.minidom.parseString(x.replace('encoding="UTF-16"', ""))
+        self.assertEqual(doc.getElementsByTagName("RunLevel")[0].firstChild.data, "HighestAvailable")
+        self.assertEqual(doc.getElementsByTagName("URI")[0].firstChild.data, "\\WinScope")
+        self.assertEqual(doc.getElementsByTagName("ExecutionTimeLimit")[0].firstChild.data, "PT0S")
+
+    def test_install_refuses_without_admin(self):
+        import winscope_tray as T
+        if T.is_admin():
+            self.skipTest("running elevated")
+        ok, msg = T.install_task()
+        self.assertFalse(ok)
+        self.assertIn("administrator", msg)
+
+
 class TestServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
