@@ -54,7 +54,9 @@ WinScope.exe --remove-task
 ```
 
 The task runs whatever file is at that path with full rights, so keep it in
-a folder only you control.
+a folder only administrators can change. `C:\WinScope` is set up that way,
+so copying in a new build needs an administrator prompt (quit WinScope
+first).
 
 ## The dashboard
 

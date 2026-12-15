@@ -71,11 +71,16 @@ severity column.
 Security log was missing until a manual restart. Rob asked for it "like
 NetScope": a task with `HighestAvailable`, written from XML (no 72-hour
 limit, no battery rules) via a file in `%SystemRoot%\Temp`. Installing it
-deletes the Run value so two copies never start. Rob was told the install
-folder (`C:\WinScope`, like `C:\NetScope`) is writable by Authenticated
-Users, so anything running as him could swap the .exe and be run elevated
-at sign-in; he chose to leave it as is, matching NetScope. Don't lock it
-down or move it unasked.
+deletes the Run value so two copies never start.
+
+**`C:\WinScope` and `C:\NetScope` are locked to administrators.** Both
+inherited `Authenticated Users: Modify` from `C:\`, so anything running as
+Rob could swap the tray .exe and be started elevated at the next sign-in.
+At his choice both folders were locked (2026-12-14): inheritance removed,
+Administrators and SYSTEM full control, Users read and execute, owner set
+to Administrators (an owner can always rewrite the permissions). Copying a
+new build in needs an elevated step; stop the running copy first. Don't
+loosen this to make updates easier.
 
 ## Environment
 
