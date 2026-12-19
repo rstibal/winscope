@@ -200,8 +200,11 @@ footer b{color:var(--fg);font-family:var(--mono);font-weight:600;font-variant-nu
 #sRate{min-width:4ch}
 #kvHigh{cursor:pointer}
 #kvHigh b{color:var(--high)}
-#sKinds{flex-wrap:wrap;gap:5px}
-#sKinds .pr{cursor:pointer;min-width:0}
+/* Spaced as NetScope's protocol chips: the .kv gap of 6px plus a 5px left
+   margin on each chip, so 11px between chips and the row starts 5px in.
+   NetScope sets the margin inline; it is here because these chips wrap. */
+#sKinds{flex-wrap:wrap;row-gap:5px}
+#sKinds .pr{cursor:pointer;min-width:0;margin-left:5px}
 
 /* ---------- side panel ---------- */
 .tabs{display:flex;flex-wrap:wrap;gap:1px;padding:8px 8px 0;border-bottom:1px solid var(--line);min-width:0}
