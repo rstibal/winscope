@@ -116,6 +116,23 @@ thead th{position:sticky;top:0;z-index:2;background:var(--panel);color:var(--dim
   padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 tbody td{padding:3px 8px;border-bottom:1px solid var(--line);white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;height:25px}
+/* ---------- column resizing (as NetScope) ---------- */
+thead th .rz{position:absolute;top:0;right:0;width:10px;height:100%;cursor:col-resize;
+  z-index:3;user-select:none;touch-action:none}
+thead th .rz::after{content:"";position:absolute;top:5px;bottom:5px;right:0;width:1px;
+  background:var(--line)}
+thead th .rz:hover::after,thead th .rz.on::after{background:var(--accent);width:2px;
+  right:0;top:0;bottom:0}
+body.rzing{cursor:col-resize;user-select:none}
+body.rzing *{cursor:col-resize !important}
+body.tlmode #resetCols{display:none !important}
+/* Off-screen ruler for double-click auto-fit: sampled cells are rendered into
+   a shrink-to-fit table and the browser reports how wide they really are. */
+#fitwrap{position:fixed;left:0;top:0;width:100vw;height:0;overflow:hidden;
+  visibility:hidden;pointer-events:none;z-index:-1}
+#fitmeter{position:absolute;left:0;top:0;table-layout:auto;width:max-content;max-width:none}
+#fitmeter th,#fitmeter td{position:static;overflow:visible;text-overflow:clip;
+  max-width:none;border-bottom:0}
 tbody tr{cursor:pointer}
 tbody tr:hover{background:var(--panel2)}
 tbody tr.sel{background:#4da3ff22;outline:1px solid var(--accent);outline-offset:-1px}
@@ -269,6 +286,8 @@ details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter
   </span>
   <span id="fcount" class="fcount"></span>
   <div class="spacer"></div>
+  <button id="resetCols" class="btn-sm" style="display:none"
+          title="Put the table columns back to their default widths">Reset columns</button>
   <button class="btn-sm" id="fhelp" title="Filter syntax">?</button>
 </div>
 <div id="fhelpbox" style="display:none">
@@ -285,12 +304,9 @@ details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter
 <main>
   <div id="left">
     <div class="tablewrap" id="tw">
-      <table>
-        <colgroup>
-          <col style="width:60px"><col style="width:28px"><col style="width:118px">
-          <col style="width:92px"><col style="width:190px"><col><col style="width:30%">
-        </colgroup>
-        <thead><tr><th>#</th><th title="Severity">!</th><th>Time</th><th>Kind</th><th>Source</th><th>What happened</th><th>Details</th></tr></thead>
+      <table id="etable">
+        <colgroup id="cg"><col><col><col><col><col><col><col></colgroup>
+        <thead><tr id="hrow"><th>#<i class="rz" data-c="0"></i></th><th title="Severity">!<i class="rz" data-c="1"></i></th><th>Time<i class="rz" data-c="2"></i></th><th>Kind<i class="rz" data-c="3"></i></th><th>Source<i class="rz" data-c="4"></i></th><th>What happened<i class="rz" data-c="5"></i></th><th>Details</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
       <div class="empty" id="emptyMsg" style="display:none"></div>
@@ -332,6 +348,9 @@ details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter
 </main>
 <div id="tip"></div>
 
+<div id="fitwrap" aria-hidden="true">
+  <table id="fitmeter"><thead><tr id="fithead"></tr></thead><tbody id="fitbody"></tbody></table>
+</div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -467,6 +486,147 @@ function followBottom(){
   }
 }
 $('tw').addEventListener('scroll', () => renderTable(false), {passive:true});
+
+/* ================= resizable columns (NetScope's, adapted) =================
+   Drag a header border to resize, double-click it to fit the column to its
+   content; the widths are remembered. Details is NetScope's Info: it has no
+   handle, takes whatever is left, and a drag stops before it runs out, so the
+   table never scrolls sideways. */
+const NCOLS = 7, LAST = 6, WHAT = 5;
+const COL_MIN = [34, 26, 60, 74, 70, 90, 90];
+// null for What happened = share the leftover with Details, about 57:43,
+// which is what the old fixed layout gave it.
+const COL_DEF = [60, 28, 118, 92, 190, null, 0];
+let colW = null, colCustom = false;
+
+function loadCols(){
+  try {
+    const s = JSON.parse(localStorage.getItem('winscope-cols') || 'null');
+    if (s && Array.isArray(s.w) && s.w.length === NCOLS){ colW = s.w; colCustom = !!s.custom; }
+  } catch (e) {}
+  if (!colW) colW = COL_DEF.slice();
+}
+function saveCols(){
+  try { localStorage.setItem('winscope-cols', JSON.stringify({w: colW, custom: colCustom})); } catch (e) {}
+}
+
+function applyCols(){
+  const cols = $('cg').children, avail = $('tw').clientWidth || 900;
+  const w = colW.slice();
+  if (w[WHAT] == null){
+    let fixed = 0;
+    for (let i = 0; i < WHAT; i++) fixed += w[i];
+    w[WHAT] = Math.max(COL_MIN[WHAT], Math.round((avail - fixed) * 0.57));
+  }
+  let others = 0, minOthers = 0;
+  for (let i = 0; i < LAST; i++){ others += w[i]; minOthers += COL_MIN[i]; }
+  // Too wide for the window: squeeze a copy, so your widths come back when
+  // the window widens again.
+  const target = avail - COL_MIN[LAST] - 2;
+  if (others > target && others > minOthers){
+    const scale = Math.max(0, target - minOthers) / (others - minOthers);
+    others = 0;
+    for (let i = 0; i < LAST; i++){
+      w[i] = Math.max(COL_MIN[i], Math.round(COL_MIN[i] + (w[i] - COL_MIN[i]) * scale));
+      others += w[i];
+    }
+  }
+  w[LAST] = Math.max(COL_MIN[LAST], avail - others - 2);
+  for (let i = 0; i < NCOLS; i++) cols[i].style.width = Math.max(COL_MIN[i], w[i]) + 'px';
+  $('resetCols').style.display = colCustom ? '' : 'none';
+}
+
+/* The widths on screen, measured from the <th>s, so a drag that starts from
+   the defaults does not make every column jump. */
+function freezeCols(){
+  const ths = $('hrow').children;
+  for (let i = 0; i < LAST; i++){
+    const px = Math.round(ths[i].getBoundingClientRect().width);
+    if (px > 0) colW[i] = px;
+  }
+}
+function maxWidthFor(idx){
+  const avail = $('tw').clientWidth || 900;
+  let other = 0;
+  for (let i = 0; i < LAST; i++) if (i !== idx) other += colW[i];
+  return Math.max(COL_MIN[idx], avail - other - COL_MIN[LAST] - 2);
+}
+
+/* Double-click: measure by rendering. The table is virtual, so the rows on
+   screen are a poor sample; up to 300 of the filtered events are rendered
+   into the hidden ruler instead. */
+function autoFit(idx){
+  freezeCols();
+  const head = $('fithead'), body = $('fitbody');
+  const th = $('hrow').children[idx].cloneNode(true);
+  th.querySelectorAll('.rz').forEach(n => n.remove());
+  head.textContent = ''; head.appendChild(th);
+  const step = Math.max(1, Math.ceil(shown.length / 300));
+  let h = '';
+  for (let i = 0; i < shown.length; i += step) h += rowHTML(shown[i]);
+  body.innerHTML = h;
+  for (const tr of [...body.children]){
+    const keep = tr.children[idx];
+    tr.textContent = '';
+    if (keep && (keep.textContent || '').length <= 200) tr.appendChild(keep);
+  }
+  const px = Math.ceil($('fitmeter').getBoundingClientRect().width) + 3;
+  head.textContent = ''; body.textContent = '';
+  colW[idx] = Math.min(maxWidthFor(idx), Math.max(COL_MIN[idx], px));
+  colCustom = true;
+  applyCols(); saveCols();
+}
+
+let rzDrag = null, rzPending = false;
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest ? e.target.closest('.rz') : null;
+  if (!h) return;
+  const idx = Number(h.dataset.c);
+  freezeCols();
+  rzDrag = {idx, x: e.clientX, start: colW[idx]};
+  h.classList.add('on');
+  try { h.setPointerCapture(e.pointerId); } catch (err) {}
+  document.body.classList.add('rzing');
+  e.preventDefault();
+});
+document.addEventListener('pointermove', e => {
+  if (!rzDrag) return;
+  rzDrag.px = Math.min(maxWidthFor(rzDrag.idx),
+                       Math.max(COL_MIN[rzDrag.idx], rzDrag.start + (e.clientX - rzDrag.x)));
+  if (rzPending) return;
+  rzPending = true;
+  requestAnimationFrame(() => {
+    rzPending = false;
+    if (!rzDrag) return;
+    colW[rzDrag.idx] = Math.round(rzDrag.px);
+    colCustom = true;
+    applyCols();
+  });
+});
+document.addEventListener('pointerup', () => {
+  if (!rzDrag) return;
+  document.querySelectorAll('.rz.on').forEach(h => h.classList.remove('on'));
+  document.body.classList.remove('rzing');
+  rzDrag = null;
+  saveCols();
+});
+document.addEventListener('dblclick', e => {
+  const h = e.target.closest ? e.target.closest('.rz') : null;
+  if (!h) return;
+  autoFit(Number(h.dataset.c));
+  e.preventDefault();
+});
+$('resetCols').onclick = () => { colW = COL_DEF.slice(); colCustom = false; applyCols(); saveCols(); };
+let _fitPending = false;
+function refit(){
+  if (_fitPending) return;
+  _fitPending = true;
+  requestAnimationFrame(() => { _fitPending = false; applyCols(); });
+}
+addEventListener('resize', refit);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
+try { new ResizeObserver(refit).observe($('tw')); } catch (e) {}
+loadCols(); applyCols();
 $('rows').addEventListener('click', ev => {
   const tr = ev.target.closest('tr[data-id]');
   if (tr) select(+tr.dataset.id);
