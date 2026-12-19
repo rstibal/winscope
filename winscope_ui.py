@@ -44,7 +44,12 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 var(--sans);
 
 /* ---------- top bar ---------- */
 header{display:flex;align-items:center;gap:12px;padding:9px 14px;
-  background:var(--panel);border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+  background:var(--panel);border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap;
+  min-height:49px}
+/* NetScope's header and filter bar take their height from a 30px <select>
+   (adapter list, saved filters). WinScope has none, so its rows shrank to the
+   buttons and sat 1px and 4px short. The min-heights are that 30px row plus
+   padding and border, so both bars, and everything centred in them, line up. */
 .brand{display:flex;align-items:center;gap:8px;font-weight:650;letter-spacing:.2px}
 .brand svg{display:block}
 .badge{font:600 10px/1 var(--sans);padding:3px 6px;border-radius:4px;
@@ -72,7 +77,8 @@ label.chk{display:flex;align-items:center;gap:5px;color:var(--dim);font-size:12p
 
 /* ---------- filter bar ---------- */
 #filterbar{display:flex;align-items:center;gap:8px;padding:6px 14px;flex:0 0 auto;
-  flex-wrap:wrap;min-width:0;background:var(--panel2);border-bottom:1px solid var(--line)}
+  flex-wrap:wrap;min-width:0;background:var(--panel2);border-bottom:1px solid var(--line);
+  min-height:43px}
 #filterbar .flabel{color:var(--faint);font:600 10px var(--sans);letter-spacing:.6px;text-transform:uppercase}
 .findwrap{position:relative;display:flex;flex:1 1 360px;min-width:200px;max-width:640px}
 #find{flex:1 1 auto;min-width:0;font-family:var(--mono);font-size:12px;
