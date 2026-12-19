@@ -10,7 +10,7 @@ When NetScope's look changes, bring the change here.
 
 ```
 winscope.py            EventStore, App, HTTP server, wiring, CLI, demo source
-winscope_ui.py         the whole dashboard as one PAGE_HTML string (+ FAVICON)
+winscope_ui.py         the whole dashboard as one PAGE_HTML string (favicon inline)
 winscope_eventlog.py   live Event Log subscriptions via wevtapi.dll (ctypes)
 winscope_classify.py   raw event -> kind, severity, title; drive-root folder hints
 winscope_watchers.py   processes, installed programs, startup entries, drives, drive roots

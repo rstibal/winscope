@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """The whole dashboard as one string, as NetScope does it. Colours, fonts,
-header, filter bar, side panel and footer are NetScope's own rules."""
-
-FAVICON = r"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#161b22"/><g fill="none" stroke="#4da3ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="1.6"/><path d="M4 8.6h16"/><path d="M6 14h3l2-3.2 2 6.2 2-3h3"/></g></svg>"""
+header, filter bar, side panel, footer and inline favicon are NetScope's own rules."""
 
 PAGE_HTML = r"""<!DOCTYPE html>
 <html lang="en">
@@ -10,7 +8,9 @@ PAGE_HTML = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WinScope</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<!-- The tray icon, as a tab icon: the window-and-pulse glyph on a rounded tile,
+     in the tray's running colours. Inline, so the page needs no other file. -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='1' y='1' width='22' height='22' rx='5' fill='%23161b22'/%3E%3Cg fill='none' stroke='%234da3ff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5' width='16' height='14' rx='1.6'/%3E%3Cpath d='M4 8.6h16'/%3E%3Cpath d='M6 14h3l2-3.2 2 6.2 2-3h3'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 :root{
   --bg:#0e1116; --panel:#151a21; --panel2:#1b222b; --line:#242c37;

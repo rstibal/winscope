@@ -35,7 +35,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 DEFAULT_PORT = 8478   # NetScope is 8477
 MAX_EVENTS = 20000
 
@@ -236,9 +236,6 @@ class Handler(BaseHTTPRequestHandler):
                                        "a fresh token is made each run.</p>")
             from winscope_ui import PAGE_HTML
             return self._send(200, PAGE_HTML)
-        if u.path == "/favicon.svg":
-            from winscope_ui import FAVICON
-            return self._send(200, FAVICON, "image/svg+xml")
         if not self._authed(q):
             return self._send(403, {"error": "bad token"})
         if u.path == "/api/state":
