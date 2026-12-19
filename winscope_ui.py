@@ -19,6 +19,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
   --tcp:#4da3ff; --udp:#a371f7; --dns:#39c5cf; --tls:#3fb950;
   --http:#e3b341; --icmp:#f0883e; --arp:#8b97a8; --other:#6e7681; --smb:#db61a2;
   --quic:#56d4dd; --high:#f85149;
+  --band:rgba(219,227,238,.055);
   --mono:"Cascadia Mono","JetBrains Mono",Consolas,"SF Mono",Menlo,monospace;
   --sans:"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;
 }
@@ -29,6 +30,7 @@ html[data-theme="light"]{
   --tcp:#0969da; --udp:#8250df; --dns:#1b7c83; --tls:#1a7f37;
   --http:#9a6700; --icmp:#bc4c00; --arp:#6e7781; --other:#8c959f; --smb:#bf3989;
   --quic:#1b7c83; --high:#cf222e;
+  --band:rgba(31,35,40,.045);
 }
 /* Each kind borrows one of NetScope's protocol inks. */
 :root{
@@ -173,15 +175,21 @@ td.what{color:var(--fg)}
 #tl{flex:1 1 auto;display:none;flex-direction:column;min-height:0;min-width:0;position:relative}
 body.tlmode #tl{display:flex}
 body.tlmode #tw{display:none}
-#tlbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);
-  color:var(--dim);font-size:12px;flex:0 0 auto}
+/* Measured against NetScope's Timeline: its .tlbar (6px padding, notes at
+   11.5px), its 22px axis row with a rule under it and 10px tick labels, and
+   its 26px lanes with labels 14px in, totals 8px from the edge in the faint
+   ink, and every second lane banded with --band. */
+#tlbar{display:flex;align-items:center;gap:10px;padding:6px 14px;border-bottom:1px solid var(--line);
+  color:var(--dim);font-size:11.5px;flex:0 0 auto;flex-wrap:wrap;min-width:0}
 #tlbody{flex:1 1 auto;overflow-y:auto;min-height:0}
 #tlSvg{display:block;width:100%}
 .tlname{font:12px var(--mono);fill:var(--fg)}
-.tlnum{font:10.5px var(--mono);fill:var(--dim)}
-.tlax{font:10.5px var(--mono);fill:var(--faint)}
-.tlband{fill:var(--panel2);opacity:.55}
+.tlnum{font:10.5px var(--mono);fill:var(--faint)}
+.tlax{font:10px var(--mono);fill:var(--faint)}
+.tlband{fill:var(--band)}
 .tlgrid{stroke:var(--line);stroke-width:1;opacity:.5}
+.tltick{fill:var(--line)}
+.tlrule{fill:var(--line)}
 .tlhit{fill:var(--fg);opacity:0;cursor:pointer}
 .tlhit:hover{opacity:.06}
 #tip{position:fixed;z-index:50;pointer-events:none;display:none;max-width:420px;
@@ -792,7 +800,7 @@ function drawSpark(data){
 
 function drawTimeline(){
   const svg = $('tlSvg'), body = $('tlbody');
-  const W = Math.max(400, body.clientWidth), LBL = 170, R = 14, LANE = 30, AX = 22;
+  const W = Math.max(400, body.clientWidth), LBL = 170, R = 14, LANE = 26, AX = 22;   // 22px axis row, its rule the last pixel, as NetScope
   const now = Date.now() / 1000, t0 = now - tlWin;
   const cols = Math.max(20, Math.floor((W - LBL - R) / 4));
   const bucket = tlWin / cols;
@@ -808,26 +816,33 @@ function drawTimeline(){
     L.cells.set(ci, cell);
   }
   const order = KINDS.filter(k => lanes[k]);
-  const H = AX + Math.max(1, order.length) * LANE + 6;
+  const H = AX + Math.max(1, order.length) * LANE;
   svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 '+W+' '+H);
   let max = 1;
   for (const k of order) for (const c of lanes[k].cells.values()) max = Math.max(max, c.n);
   const cs = getComputedStyle(document.documentElement);
   let h = '';
-  // time axis: a mark every sensible step
+  // Bands first, then the time lines over them at half strength, as NetScope
+  // draws it: every second lane banded, nothing between lanes.
+  order.forEach((k, li) => {
+    if (li % 2 === 1) h += '<rect class="tlband" x="0" y="'+(AX + li * LANE)+'" width="'+W+'" height="'+LANE+'"/>';
+  });
+  // Time axis: its own 22px row with a rule under it, a 7px tick at the
+  // bottom, and a 10px label centred at y=9, kept inside the plot.
+  h += '<rect class="tlrule" x="0" y="'+(AX - 1)+'" width="'+W+'" height="1"/>';
   const step = tlWin <= 900 ? 120 : tlWin <= 3600 ? 600 : tlWin <= 10800 ? 1800 : 3600;
   for (let t = Math.ceil(t0 / step) * step; t < now; t += step){
-    const x = LBL + (t - t0) / tlWin * (W - LBL - R);
-    const d = new Date(t * 1000);
-    h += '<line class="tlgrid" x1="'+x+'" x2="'+x+'" y1="'+(AX-4)+'" y2="'+H+'"/>';
-    h += '<text class="tlax" x="'+x+'" y="13" text-anchor="middle">'+pad(d.getHours())+':'+pad(d.getMinutes())+'</text>';
+    const x = Math.round(LBL + (t - t0) / tlWin * (W - LBL - R)) + .5;
+    const d = new Date(t * 1000), lab = pad(d.getHours())+':'+pad(d.getMinutes()), hw = lab.length * 3;
+    h += '<line class="tlgrid" x1="'+x+'" x2="'+x+'" y1="'+AX+'" y2="'+H+'"/>';
+    h += '<rect class="tltick" x="'+(x - .5)+'" y="15" width="1" height="7"/>';
+    h += '<text class="tlax" x="'+Math.max(LBL + hw, Math.min(W - R - hw, x))+'" y="9" text-anchor="middle" dominant-baseline="central">'+lab+'</text>';
   }
   const cw = (W - LBL - R) / cols;
   order.forEach((k, li) => {
     const y = AX + li * LANE;
-    if (li % 2 === 0) h += '<rect class="tlband" x="0" y="'+y+'" width="'+W+'" height="'+LANE+'"/>';
-    h += '<text class="tlname" x="12" y="'+(y + 19)+'">'+esc(k)+'</text>';
-    h += '<text class="tlnum" x="'+(LBL - 10)+'" y="'+(y + 19)+'" text-anchor="end">'+lanes[k].n.toLocaleString()+'</text>';
+    h += '<text class="tlname" x="14" y="'+(y + LANE / 2)+'" dominant-baseline="central">'+esc(k)+'</text>';
+    h += '<text class="tlnum" x="'+(LBL - 8)+'" y="'+(y + LANE / 2)+'" text-anchor="end" dominant-baseline="central">'+lanes[k].n.toLocaleString()+'</text>';
     const ink = cs.getPropertyValue('--k-'+k).trim() || cs.getPropertyValue('--accent').trim();
     for (const [ci, c] of lanes[k].cells){
       const x = LBL + ci * cw;
@@ -838,7 +853,7 @@ function drawTimeline(){
       h += '<rect class="tlhit" data-k="'+k+'" data-c="'+ci+'" x="'+x.toFixed(1)+'" y="'+y+'" width="'+Math.max(3, cw).toFixed(1)+'" height="'+LANE+'"/>';
     }
   });
-  if (!order.length) h += '<text class="tlax" x="'+(W/2)+'" y="'+(AX + 20)+'" text-anchor="middle">Nothing in this window'+(fltText.trim() ? ' that matches the filter' : '')+'.</text>';
+  if (!order.length) h += '<text class="tlax" x="'+(W/2)+'" y="'+(AX + LANE / 2)+'" text-anchor="middle" dominant-baseline="central">Nothing in this window'+(fltText.trim() ? ' that matches the filter' : '')+'.</text>';
   svg.innerHTML = h;
   svg._lanes = lanes; svg._t0 = t0; svg._bucket = bucket;
   $('tlNote').textContent = shown.filter(e => e.t >= t0).length.toLocaleString()+' events in the window';

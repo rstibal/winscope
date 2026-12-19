@@ -35,7 +35,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 DEFAULT_PORT = 8478   # NetScope is 8477
 MAX_EVENTS = 20000
 
