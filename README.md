@@ -61,7 +61,8 @@ first).
 ## The dashboard
 
 - **Table**: every event, newest at the bottom; click a row for its details,
-  the full message and the raw event XML.
+  the full message and the raw event XML. Drag a column border to resize
+  it, double-click to fit it to its content.
 - **Timeline**: one lane per kind against the last 15 minutes to 6 hours,
   log-scaled like NetScope's; click a bar to jump to its events.
 - **Installs** tab: installs, removals and updates only, newest first.
@@ -89,6 +90,25 @@ python tests\test_winscope.py
 ```
 
 ## Version history
+
+**0.3.4**: **The Timeline is spaced like NetScope's.** A 22px axis row with
+a rule and tick marks, 26px lanes with the names 14px in and faint totals,
+and every second lane banded in NetScope's band colour. The bar above it is
+4px shorter.
+
+**0.3.3**: The kind chips in the footer are spaced like NetScope's protocol
+chips, 11px apart.
+
+**0.3.2**: The header and filter bar are as tall as NetScope's (49px and
+43px), so everything in them sits at the same height.
+
+**0.3.1**: The tab icon is built into the page, as NetScope's is, instead of
+being served from `/favicon.svg`.
+
+**0.3.0**: **Table columns are resizable, like NetScope's.** Drag a header
+border to resize, double-click it to fit the column to its content, and
+**Reset columns** puts them back. Widths are remembered. Details takes what
+is left, so the table never scrolls sideways.
 
 **0.2.0**: Start with Windows is an elevated logon task, like NetScope's,
 so sign-ins are shown from the start. `--install-task`, `--remove-task`.
