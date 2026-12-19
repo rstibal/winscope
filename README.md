@@ -91,6 +91,11 @@ python tests\test_winscope.py
 
 ## Version history
 
+**0.3.5**: The side panel's contents are spaced like NetScope's. Install
+cards line their titles up with the card edge and use 6px gaps on the second
+line, the Sources cards' last line is NetScope's faint 10px line, and the
+blue callout is drawn as NetScope's info card.
+
 **0.3.4**: **The Timeline is spaced like NetScope's.** A 22px axis row with
 a rule and tick marks, 26px lanes with the names 14px in and faint totals,
 and every second lane banded in NetScope's band colour. The bar above it is

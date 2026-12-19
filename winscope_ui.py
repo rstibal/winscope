@@ -236,8 +236,11 @@ h4{margin:0 0 8px;font:600 11px var(--sans);letter-spacing:.5px;text-transform:u
   background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;overflow:auto}
 .evtitle{font:600 14px/1.4 var(--sans);margin:2px 0 8px;overflow-wrap:anywhere}
 .evmeta{display:flex;gap:8px;align-items:center;margin-bottom:12px;color:var(--dim);font:11.5px var(--mono)}
+/* Drawn as NetScope's .alert.info card: a 1px border with a 3px accent edge,
+   7px 9px padding, 6px corners. */
 .callout{color:var(--dim);font-size:12px;margin:0 0 12px;line-height:1.5;
-  border-left:3px solid var(--accent);padding:6px 9px;background:#4da3ff10;border-radius:0 6px 6px 0}
+  border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;
+  padding:7px 9px;background:#4da3ff10}
 details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter-spacing:.5px;
   text-transform:uppercase;margin-bottom:8px}
 .citem{padding:5px 8px;border:1px solid var(--line);border-radius:6px;
@@ -246,7 +249,8 @@ details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter
 .citem .l1{display:flex;align-items:baseline;gap:6px;min-width:0}
 .citem .who{font:600 12px/1.35 var(--mono);color:var(--fg);flex:1 1 auto;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.citem .l2{display:flex;gap:8px;color:var(--dim);font:11px/1.35 var(--mono);margin-top:2px}
+/* NetScope's .l2.lx: a 6px gap, items centred on the line. */
+.citem .l2{display:flex;align-items:center;gap:6px;color:var(--dim);font:11px/1.35 var(--mono);margin-top:2px}
 .citem .l2 .w{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srcitem{border:1px solid var(--line);border-left-width:3px;border-radius:6px;
   padding:7px 9px;margin-bottom:6px;background:var(--panel2)}
@@ -261,7 +265,7 @@ details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter
 .srcitem.admin .st,.srcitem.off .st{color:var(--http)}
 .srcitem.error .st,.srcitem.missing .st{color:#f85149}
 .srcitem .d{color:var(--dim);font:11.5px var(--mono);margin-top:3px;line-height:1.5;overflow-wrap:anywhere}
-.srcitem .w{color:var(--faint);font:10.5px var(--mono);margin-top:2px}
+.srcitem .w{color:var(--faint);font:10px var(--mono);margin-top:3px}   /* NetScope's .alert .rl */
 </style>
 </head>
 <body>
@@ -730,7 +734,7 @@ function renderInstalls(){
   let lastDay = '';
   for (const e of list){
     h += '<div class="citem" data-id="'+e.id+'"><div class="l1">'+
-      '<span class="sv '+e.sev+'" style="flex:0 0 auto">'+sevGlyph(e.sev)+'</span>'+
+      (e.sev !== 'note' ? '<span class="sv '+e.sev+'" style="flex:0 0 auto">'+sevGlyph(e.sev)+'</span>' : '')+
       '<span class="who" title="'+esc(e.title)+'">'+esc(e.title)+'</span></div>'+
       '<div class="l2">'+kindPill(e.kind, ' style="min-width:0"')+'<span class="w">'+esc(e.src)+'</span>'+
       '<span>'+esc(fmtTime(e.t))+'</span></div></div>';
