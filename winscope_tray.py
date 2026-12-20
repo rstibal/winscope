@@ -232,6 +232,7 @@ def install_task(extra_args=TASK_ARGS):
             fh.write(xml.encode("utf-16"))
         code, out = _run(["schtasks", "/Create", "/TN", TASK_NAME, "/XML", path, "/F"])
         _task_cache["value"] = None
+        _status_cache["value"] = None
         if code != 0:
             return False, out or f"schtasks exited {code}"
         _remove_run_entry()
@@ -243,9 +244,57 @@ def install_task(extra_args=TASK_ARGS):
             pass
 
 
+_status_cache = {"at": 0.0, "value": None}
+
+
+def cli_command():
+    """How to name WinScope at a command prompt, for the dashboard's
+    instructions: the console build beside us, by full path."""
+    if getattr(sys, "frozen", False):
+        exe = os.path.join(os.path.dirname(sys.executable), "WinScope.exe")
+        return f'"{exe}"' if " " in exe else exe
+    script = os.path.abspath(sys.argv[0])
+    return "python " + (f'"{script}"' if " " in script else script)
+
+
+def task_status(max_age=10.0):
+    """Is the logon task registered, what does it run, and as whom. Read from
+    the task's XML: the /V listing's field names are translated on a
+    non-English Windows, the XML's element names are not. Cached, as the
+    Sources tab asks every second while it is open."""
+    import html
+    import re
+    import time
+    if os.name != "nt":
+        return {"supported": False, "exists": False}
+    if _status_cache["value"] is not None and time.time() - _status_cache["at"] < max_age:
+        return _status_cache["value"]
+    code, out = _run(["schtasks", "/Query", "/TN", TASK_NAME, "/XML"])
+    if code != 0:
+        value = {"supported": True, "exists": False}
+    else:
+        def tag(name):
+            m = re.search(rf"<{name}>(.*?)</{name}>", out, re.S)
+            return html.unescape(m.group(1).strip()) if m else ""
+        user = tag("UserId")
+        if user.startswith("S-1-"):          # schtasks stores the account as a SID
+            try:
+                from winscope_eventlog import sid_name
+                user = sid_name(user)
+            except Exception:
+                pass
+        value = {"supported": True, "exists": True,
+                 "command": (tag("Command") + " " + tag("Arguments")).strip(),
+                 "run_as": user,
+                 "elevated": tag("RunLevel") == "HighestAvailable"}
+    _status_cache.update(at=time.time(), value=value)
+    return value
+
+
 def remove_task():
     code, out = _run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"])
     _task_cache["value"] = None
+    _status_cache["value"] = None
     _remove_run_entry()
     if code != 0 and "cannot find" not in out.lower():
         return False, ("Removing the task needs administrator rights." if not is_admin()

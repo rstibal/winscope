@@ -53,6 +53,10 @@ WinScope.exe --install-task      (run as administrator)
 WinScope.exe --remove-task
 ```
 
+The dashboard's Sources tab ends with a **Start with Windows** section, as
+NetScope's History tab does: whether the task is registered, what it runs and
+as whom, and how to add or remove it.
+
 The task runs whatever file is at that path with full rights, so keep it in
 a folder only administrators can change. `C:\WinScope` is set up that way,
 so copying in a new build needs an administrator prompt (quit WinScope
@@ -93,6 +97,12 @@ python tests\test_winscope.py
 ```
 
 ## Version history
+
+**0.4.0**: **Start with Windows in the dashboard.** The Sources tab ends with
+NetScope's Start with Windows section: whether the logon task is registered,
+what it runs and as whom, and how to add or remove it, from the tray menu or
+with `--install-task` / `--remove-task` at an elevated prompt. The task is
+read from its XML, so it works on any Windows language.
 
 **0.3.6**: When a log is turned off in Windows, the Sources tab says exactly
 where to turn it on: the folder, the log to right-click (the log, not its

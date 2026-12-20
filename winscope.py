@@ -35,7 +35,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.3.6"
+VERSION = "0.4.0"
 DEFAULT_PORT = 8478   # NetScope is 8477
 MAX_EVENTS = 20000
 
@@ -247,7 +247,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, {"error": "gone"})
             return self._send(200, {k: v for k, v in e.items()})
         if u.path == "/api/sources":
-            return self._send(200, {"sources": self.app.sources_info(), "admin": self.app.admin})
+            import winscope_tray as T
+            auto = {**T.task_status(), "cli": T.cli_command()}
+            return self._send(200, {"sources": self.app.sources_info(), "admin": self.app.admin,
+                                    "autostart": auto})
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):

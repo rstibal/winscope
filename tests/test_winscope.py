@@ -188,6 +188,34 @@ class TestTask(unittest.TestCase):
         self.assertEqual(doc.getElementsByTagName("URI")[0].firstChild.data, "\\WinScope")
         self.assertEqual(doc.getElementsByTagName("ExecutionTimeLimit")[0].firstChild.data, "PT0S")
 
+    def test_task_status_reads_the_task_xml(self):
+        import winscope_tray as T
+        xml_out = T.TASK_XML.format(task="WinScope", user="S-1-5-18", command=r"C:\Win Scope\WinScopeTray.exe",
+                                    arguments="--tray --quiet", workdir=r"C:\Win Scope")
+        real = T._run
+        T._run = lambda cmd: (0, xml_out)
+        T._status_cache["value"] = None
+        try:
+            s = T.task_status()
+        finally:
+            T._run = real
+            T._status_cache["value"] = None
+        self.assertTrue(s["exists"])
+        self.assertEqual(s["command"], r"C:\Win Scope\WinScopeTray.exe --tray --quiet")
+        self.assertIn("SYSTEM", s["run_as"])       # the SID, named
+        self.assertTrue(s["elevated"])
+
+    def test_task_status_when_missing(self):
+        import winscope_tray as T
+        real = T._run
+        T._run = lambda cmd: (1, "ERROR: The system cannot find the file specified.")
+        T._status_cache["value"] = None
+        try:
+            self.assertEqual(T.task_status(), {"supported": True, "exists": False})
+        finally:
+            T._run = real
+            T._status_cache["value"] = None
+
     def test_install_refuses_without_admin(self):
         import winscope_tray as T
         if T.is_admin():
@@ -225,6 +253,13 @@ class TestServer(unittest.TestCase):
         s = json.loads(body)
         self.assertEqual(s["events"][0]["title"], "Installed X")
         self.assertNotIn("xml", s["events"][0])
+
+    def test_sources_carry_start_with_windows(self):
+        code, body = self.get("/api/sources")
+        a = json.loads(body)["autostart"]
+        self.assertTrue(a["supported"])
+        self.assertIn("exists", a)
+        self.assertIn("winscope", a["cli"].lower())
 
     def test_event_detail(self):
         code, body = self.get("/api/event?id=1")

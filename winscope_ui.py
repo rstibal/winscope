@@ -232,6 +232,9 @@ h4{margin:0 0 8px;font:600 11px var(--sans);letter-spacing:.5px;text-transform:u
   font-family:var(--mono);font-size:11.5px;border-bottom:1px solid var(--line)}
 .row span:first-child{color:var(--dim);flex:0 0 auto}
 .row span:last-child{text-align:right;word-break:break-all}
+.io{font-size:10.5px;color:var(--faint);margin-top:2px}      /* NetScope's */
+code.k{color:var(--accent);font-family:var(--mono)}
+.srcitem + .sec{margin-top:16px}
 .hex{font-family:var(--mono);font-size:11.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;
   background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;overflow:auto}
 .evtitle{font:600 14px/1.4 var(--sans);margin:2px 0 8px;overflow-wrap:anywhere}
@@ -749,6 +752,35 @@ $('pInst').addEventListener('click', ev => {
 /* ---------------- sources pane ---------------- */
 
 const ST = {ok:'watching', admin:'needs admin', off:'log is off', error:'error', missing:'not on this PC', stopped:'stopped', starting:'starting'};
+/* NetScope's "Start with Windows" section (its History tab), plus the tray
+   item, which is the easy way here. Both need administrator rights. */
+function autostartHTML(as, admin){
+  const cli = esc(as.cli || 'WinScope.exe');
+  const trayItem = '<b>Start with Windows</b> in the tray menu' +
+    (admin ? '' : ' (after <b>Restart as administrator</b>)');
+  let h = '<div class="sec"><h4>Start with Windows</h4>';
+  if (!as.supported){
+    h += '<div class="io">Windows only.</div>';
+  } else if (as.exists){
+    h += '<div class="row"><span>Status</span><span style="color:var(--in)">registered as a scheduled task</span></div>';
+    if (as.command) h += '<div class="row"><span>Runs</span><span>'+esc(as.command)+'</span></div>';
+    if (as.run_as) h += '<div class="row"><span>As</span><span>'+esc(as.run_as)+
+                         (as.elevated ? ' · administrator' : '')+'</span></div>';
+    h += '<div class="io" style="margin-top:6px">To stop it, untick '+trayItem+
+         ', or from an <b>elevated</b> Command Prompt:<br>'+
+         '<code class="k">'+cli+' --remove-task</code></div>';
+  } else {
+    h += '<div class="row"><span>Status</span><span>not set up</span></div>'+
+         '<div class="io" style="margin-top:6px">To start WinScope when you sign in, tick '+trayItem+
+         ', or from an <b>elevated</b> Command Prompt:<br>'+
+         '<code class="k">'+cli+' --install-task</code><br><br>'+
+         'This registers a logon task that runs with administrator rights and no UAC prompt, '+
+         'so the Security log is read from the start. The Run key cannot do that for an '+
+         'elevated program.</div>';
+  }
+  return h + '</div>';
+}
+
 function loadSources(){
   api('/api/sources').then(r => {
     const bad = r.sources.filter(s => s.state !== 'ok').length;
@@ -762,6 +794,7 @@ function loadSources(){
            (s.detail ? '<div class="d">'+esc(s.detail)+'</div>' : '')+
            '<div class="w">'+esc(s.what)+'</div></div>';
     }
+    h += autostartHTML(r.autostart || {}, r.admin);
     $('pSrc').innerHTML = h;
   }).catch(() => {});
 }
