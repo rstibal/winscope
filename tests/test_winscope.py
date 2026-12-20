@@ -41,6 +41,17 @@ class TestParse(unittest.TestCase):
             for hours in (0, 3):
                 xml.dom.minidom.parseString(E.build_query(spec, hours))
 
+    def test_enable_hint_names_the_log(self):
+        h = E.enable_hint("Microsoft-Windows-TaskScheduler/Operational")
+        self.assertIn("Microsoft > Windows > TaskScheduler", h)
+        self.assertIn("right-click Operational (the log, not the TaskScheduler folder)", h)
+        self.assertIn("Enable All Tasks History", h)
+        self.assertIn("wevtutil sl Microsoft-Windows-TaskScheduler/Operational /e:true", h)
+        self.assertNotIn("restart WinScope", h)
+        d = E.enable_hint("Microsoft-Windows-Windows Defender/Operational")
+        self.assertIn('wevtutil sl "Microsoft-Windows-Windows Defender/Operational" /e:true', d)
+        self.assertNotIn("Task Scheduler Library", d)
+
     def test_sid_name(self):
         self.assertIn("SYSTEM", E.sid_name("S-1-5-18"))
         self.assertEqual(E.sid_name("S-1-9-99"), "S-1-9-99")
@@ -145,6 +156,26 @@ class TestLiveLog(unittest.TestCase):
         cw.stop()
         self.assertIn(cw.state, ("stopped", "ok"))
         self.assertTrue(got, "a day of the Application log should hold something")
+
+    def test_log_turned_on_later_is_picked_up(self):
+        answers = iter([False])          # off at start, on from then on
+        real = E.channel_enabled
+        E.channel_enabled = lambda ch: next(answers, True)
+        try:
+            cw = E.ChannelWatch({"channel": "Application", "label": "x"},
+                                lambda *a: None, backfill_hours=0)
+            cw.start()
+            self.assertEqual(cw.state, "off")
+            self.assertIn("Enable Log", cw.detail)
+            for _ in range(50):
+                if cw.state != "off":
+                    break
+                time.sleep(0.2)
+            self.assertEqual(cw.state, "ok")
+            self.assertEqual(cw.detail, "")
+            cw.stop()
+        finally:
+            E.channel_enabled = real
 
 
 class TestTask(unittest.TestCase):

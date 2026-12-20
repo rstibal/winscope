@@ -78,9 +78,12 @@ first).
   reported when they exit.
 - Only the top folder of each drive is watched for new files and folders,
   not the whole drive.
-- The Task Scheduler log is off by default in Windows. Turn it on in Event
-  Viewer (Applications and Services Logs → Microsoft → Windows →
-  TaskScheduler → Operational → Enable Log) to get task events.
+- The Task Scheduler log is off by default in Windows. To get task events,
+  turn it on: in Task Scheduler, select Task Scheduler Library and click
+  Enable All Tasks History; or in Event Viewer run as administrator, open
+  Applications and Services Logs → Microsoft → Windows → TaskScheduler and
+  right-click **Operational** (not the folder) → Enable Log. WinScope picks
+  it up within a few seconds, without a restart.
 - Events are kept in memory (the last 20,000); nothing is written to disk.
 
 ## Tests
@@ -90,6 +93,13 @@ python tests\test_winscope.py
 ```
 
 ## Version history
+
+**0.3.6**: When a log is turned off in Windows, the Sources tab says exactly
+where to turn it on: the folder, the log to right-click (the log, not its
+folder), that Event Viewer needs to run as administrator, and the `wevtutil`
+command. For the Task Scheduler log it also gives the Enable All Tasks History
+button. A log turned on while WinScope runs is picked up within a few
+seconds, so no restart is needed.
 
 **0.3.5**: The side panel's contents are spaced like NetScope's. Install
 cards line their titles up with the card edge and use 6px gaps on the second

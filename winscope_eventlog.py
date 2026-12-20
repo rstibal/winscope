@@ -133,6 +133,29 @@ def channel_enabled(channel):
     return None if not m else m.group(1).lower() == "true"
 
 
+def enable_hint(channel):
+    """How to turn a disabled log on, spelled out for this log. In Event Viewer
+    "Enable Log" is on the log (Operational), not on the folder above it, and
+    it needs Event Viewer run as administrator: the vague version of this
+    sent Rob looking for it on the folder."""
+    cmd = "wevtutil sl " + (f'"{channel}"' if " " in channel else channel) + " /e:true"
+    if "/" in channel:
+        folder, log = channel.split("/", 1)
+        folder = folder.removeprefix("Microsoft-Windows-")
+        where = (f"Applications and Services Logs > Microsoft > Windows > {folder}, "
+                 f"right-click {log} (the log, not the {folder} folder) and choose Enable Log.")
+    else:
+        where = f"Windows Logs, right-click {channel} and choose Enable Log."
+    lines = ["This log is turned off in Windows. To turn it on:"]
+    if channel == "Microsoft-Windows-TaskScheduler/Operational":
+        lines.append("• Task Scheduler: select Task Scheduler Library, then click "
+                     "Enable All Tasks History in the Actions pane.")
+    lines += [f"• Event Viewer, run as administrator: {where}",
+              f"• Or in an administrator PowerShell: {cmd}",
+              "WinScope starts reading it within a few seconds; no restart needed."]
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
@@ -275,6 +298,8 @@ class ChannelWatch:
         self.detail = ""
         self.count = 0
         self.started = None
+        self._waiting = False
+        self._closed = False
         self._cb = CALLBACK(self._callback) if OK else None
 
     def start(self):
@@ -285,8 +310,11 @@ class ChannelWatch:
         enabled = channel_enabled(ch)
         if enabled is False:
             self.state = "off"
-            self.detail = ("This log is turned off in Windows. Turn it on in Event Viewer "
-                           "(right-click the log, Enable Log) and restart WinScope.")
+            self.detail = enable_hint(ch)
+            if not self._waiting:
+                self._waiting = True
+                threading.Thread(target=self._wait_enabled, daemon=True,
+                                 name="wait " + ch).start()
             return
         q = build_query(self.spec, self.backfill_hours)
         flags = EVT_SUBSCRIBE_START_AT_OLDEST if self.backfill_hours > 0 else EVT_SUBSCRIBE_TO_FUTURE
@@ -308,6 +336,17 @@ class ChannelWatch:
         self.state = "ok"
         self.detail = ""
 
+    def _wait_enabled(self):
+        """A log turned on while WinScope runs is subscribed to then, so the
+        hint never has to say "restart WinScope"."""
+        try:
+            while not self._closed and self.state == "off":
+                time.sleep(3)
+                if not self._closed and channel_enabled(self.spec["channel"]):
+                    self.start()
+        finally:
+            self._waiting = False
+
     def _callback(self, action, ctx, h):
         try:
             if action == 0:  # error; h carries the code
@@ -326,6 +365,7 @@ class ChannelWatch:
         return 0
 
     def stop(self):
+        self._closed = True
         if self.handle:
             _w.EvtClose(self.handle)
             self.handle = None

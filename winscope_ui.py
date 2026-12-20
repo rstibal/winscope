@@ -264,7 +264,8 @@ details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter
 .srcitem.ok .st{color:var(--in)}
 .srcitem.admin .st,.srcitem.off .st{color:var(--http)}
 .srcitem.error .st,.srcitem.missing .st{color:#f85149}
-.srcitem .d{color:var(--dim);font:11.5px var(--mono);margin-top:3px;line-height:1.5;overflow-wrap:anywhere}
+.srcitem .d{color:var(--dim);font:11.5px var(--mono);margin-top:3px;line-height:1.5;overflow-wrap:anywhere;
+  white-space:pre-line}   /* the "log is off" steps come one to a line */
 .srcitem .w{color:var(--faint);font:10px var(--mono);margin-top:3px}   /* NetScope's .alert .rl */
 </style>
 </head>
