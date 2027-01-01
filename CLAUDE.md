@@ -13,7 +13,9 @@ winscope.py            EventStore, App, HTTP server, wiring, CLI, demo source
 winscope_ui.py         the whole dashboard as one PAGE_HTML string (favicon inline)
 winscope_eventlog.py   live Event Log subscriptions via wevtapi.dll (ctypes)
 winscope_classify.py   raw event -> kind, severity, title; drive-root folder hints
-winscope_watchers.py   processes, installed programs, startup entries, drives, drive roots
+winscope_watchers.py   processes, installed programs, startup entries, drives, drive roots,
+                       camera/mic/location, hosts/proxy/DNS
+winscope_files.py      filtered whole-drive watch: programs, downloads, drivers
 winscope_tray.py       tray icon, the elevated logon task, console hiding
 make_appicon.py        winscope.ico from the tray glyph
 tests/test_winscope.py
@@ -61,6 +63,22 @@ lives four seconds is what a poll misses.
 
 **Apps & features entries with `SystemComponent=1` or a parent key are
 skipped.** They are the MSI parts the Installer events already report.
+
+**Whole drives are watched, but only what means something is shown (0.5.0).**
+A quiet minute measured 286 file changes, 80% of them one app's cache, so an
+unfiltered view would fill the 20,000-event list in about an hour. What is
+kept is `sort_path` in `winscope_files.py`; bursts are held 2 s and become
+one row. The program that made a file isn't known without an ETW kernel
+trace, and the row doesn't pretend to know.
+
+**Two firewall events are dropped as housekeeping.** 2059 "All rules have been
+deleted" with Store Type 12 is logged about 30 s after every boot, and 2083
+with SettingType 2 is only the current profile flipping with each VPN or Wi-Fi
+change. Checked against a week of real logs; without this every boot had a red
+row. NetworkProfile's "Identifying..." is dropped too.
+
+**Camera, microphone and location come from ConsentStore.** It is what Settings
+> Privacy reads: a stop time of 0 means in use now. No admin needed.
 
 **The side-panel callout is `.callout`, never `.note`.** `note` is a
 severity class on table cells; sharing the name painted a blue bar down the

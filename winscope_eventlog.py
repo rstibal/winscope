@@ -84,6 +84,16 @@ CHANNELS = [
      "ids": [400, 401, 404]},
     {"channel": "Microsoft-Windows-TaskScheduler/Operational", "label": "Task Scheduler",
      "ids": [100, 101, 103, 106, 111, 140, 141, 201, 203]},
+    # Windows 11 writes 2097/2052/2099 for a rule added/deleted/modified; 2071,
+    # 2073 and 2004-2006 are the same from earlier builds. Left out: 2010
+    # (profile changed on an interface, every VPN reconnect) and 2084
+    # (duplicate rule, which changes nothing).
+    {"channel": "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall", "label": "Firewall rules",
+     "ids": [2002, 2003, 2004, 2005, 2006, 2032, 2033, 2052, 2059, 2060, 2071, 2073, 2082, 2083, 2097, 2099]},
+    {"channel": "Microsoft-Windows-NetworkProfile/Operational", "label": "Network connections",
+     "ids": [10000, 10001]},
+    {"channel": "Microsoft-Windows-WLAN-AutoConfig/Operational", "label": "Wi-Fi",
+     "ids": [8001, 8002, 8003]},
 ]
 
 

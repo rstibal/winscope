@@ -19,9 +19,11 @@ who did it and the full event behind it.
 | **task** | Scheduled tasks created, changed, deleted, run (needs the Task Scheduler log on) |
 | **device** | Plug and Play devices set up, started, removed; drives connected and disconnected |
 | **power** | Boot, shutdown, sleep, wake, unexpected restarts |
-| **security** | Defender detections and setting changes; sign-ins, failed sign-ins and account changes (admin) |
+| **security** | Defender detections and setting changes; sign-ins, failed sign-ins and account changes (admin); firewall rules added, changed or deleted, and the firewall being turned off |
+| **privacy** | Apps using the camera or microphone (start, stop, how long) or looking up the location |
+| **network** | Networks and Wi-Fi joined and left; the hosts file, proxy or an adapter's DNS servers changing |
 | **crash** | Programs crashing or hanging, problem reports, services that died |
-| **files** | Folders and files appearing in and vanishing from the root of each drive, such as an installer's `MSI6d7c6.tmp`, with a note on what it is and how long it existed |
+| **files** | Folders and files appearing in and vanishing from the root of each drive, such as an installer's `MSI6d7c6.tmp`, with a note on what it is and how long it existed; new programs and scripts anywhere on a fixed drive, anything new in Downloads or on the Desktop, new folders in Program Files and ProgramData, new drivers |
 | **system** | Everything else the System and Application logs say |
 
 At start it replays the last 3 hours of the logs (`--backfill N` to change).
@@ -80,8 +82,16 @@ first).
 - Programs are checked once a second, so one that runs for less than that
   can be missed. Programs already running when WinScope starts aren't
   reported when they exit.
-- Only the top folder of each drive is watched for new files and folders,
-  not the whole drive.
+- New files are filtered: outside a drive's top folder, Downloads and the
+  Desktop, only programs, scripts, drivers and program folders are shown, and
+  caches, `node_modules`, `.git`, WinSxS and the like are left out. More than
+  three at once in one place become one row.
+- File rows can't say which program made the file; Windows doesn't report it.
+  They list the installers running at the time. A program overwritten in
+  place, or a folder moved in whole, isn't seen as new programs.
+- DNS servers a network hands out by itself aren't shown, only ones set on an
+  adapter. An app asking for the location repeatedly is shown once every 10
+  minutes.
 - The Task Scheduler log is off by default in Windows. To get task events,
   turn it on: in Task Scheduler, select Task Scheduler Library and click
   Enable All Tasks History; or in Event Viewer run as administrator, open
@@ -97,6 +107,14 @@ python tests\test_winscope.py
 ```
 
 ## Version history
+
+**0.5.0**: **Five more things to watch.** Camera, microphone and location use
+(the new **privacy** kind); networks and Wi-Fi joined and left, and changes to
+the hosts file, proxy and DNS servers (the new **network** kind); firewall
+rules added, changed or deleted, with red for the firewall being turned off
+or its rules wiped; and a filtered watch of whole drives for new programs,
+scripts, downloads, drivers and program folders, where a burst becomes one
+row. None of it needs administrator rights.
 
 **0.4.0**: **Start with Windows in the dashboard.** The Sources tab ends with
 NetScope's Start with Windows section: whether the logon task is registered,

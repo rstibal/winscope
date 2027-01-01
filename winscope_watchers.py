@@ -311,6 +311,217 @@ class StartupWatcher(Watcher):
 
 
 # ---------------------------------------------------------------------------
+# Camera, microphone and location
+# ---------------------------------------------------------------------------
+
+CONSENT = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore"
+SENSORS = {"webcam": "camera", "microphone": "microphone", "location": "location"}
+
+
+def _filetime(v):
+    """FILETIME -> epoch seconds; 0 stays 0 ("still in use")."""
+    return v / 1e7 - 11644473600 if v else 0.0
+
+
+def _app_name(key):
+    """ConsentStore's key for an app: a path with # for \\, or a Store package
+    family name. -> (short name, path)."""
+    if "#" in key:
+        path = key.replace("#", "\\")
+        return path.rsplit("\\", 1)[1], path
+    return key.rsplit("_", 1)[0], ""
+
+
+def _read_consent():
+    """{(sensor, app key): (start, stop)}, the times Windows keeps for its own
+    "recently used by" list in Settings > Privacy."""
+    out = {}
+
+    def read(hive, path, sensor, deeper):
+        try:
+            k = winreg.OpenKey(hive, path)
+        except OSError:
+            return
+        with k:
+            for i in range(winreg.QueryInfoKey(k)[0]):
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                if sub == "NonPackaged":
+                    if deeper:
+                        read(hive, path + "\\NonPackaged", sensor, False)
+                    continue
+                try:
+                    with winreg.OpenKey(k, sub) as a:
+                        start = winreg.QueryValueEx(a, "LastUsedTimeStart")[0]
+                        stop = winreg.QueryValueEx(a, "LastUsedTimeStop")[0]
+                except OSError:
+                    continue
+                was = out.get((sensor, sub))
+                if not was or _filetime(start) > was[0]:
+                    out[(sensor, sub)] = (_filetime(start), _filetime(stop))
+
+    for sensor in SENSORS:
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            read(hive, f"{CONSENT}\\{sensor}", sensor, True)
+    return out
+
+
+class PrivacyWatcher(Watcher):
+    key = "privacy"
+    label = "Camera, microphone and location use"
+    INTERVAL = 2.0
+    LOCATION_EVERY = 600.0      # some apps ask for the location all day
+
+    def run(self):
+        self.detail = ("From the times Windows keeps for Settings > Privacy, read every 2 seconds. "
+                       "An app asking for the location again and again is shown once every 10 minutes.")
+        self.told = {}
+        prev = _read_consent()
+        boot = psutil.boot_time()
+        for (sensor, app), (start, stop) in prev.items():
+            # No stop time from before the last boot is a leftover, not use.
+            if not stop and start > boot and sensor != "location":
+                self._say(sensor, app, start, stop, "is using")
+        while not self._stop.wait(self.INTERVAL):
+            cur = _read_consent()
+            self.compare(prev, cur)
+            prev = cur
+
+    def compare(self, prev, cur):
+        for k, (start, stop) in cur.items():
+            was = prev.get(k, (0.0, 0.0))
+            if (start, stop) == was:
+                continue
+            if k[0] == "location":
+                if start > was[0] and start - self.told.get(k[1], 0) >= self.LOCATION_EVERY:
+                    self.told[k[1]] = start
+                    self._say(*k, start, stop, "looked up")
+            elif start > was[0]:
+                self._say(*k, start, stop, "started using" if not stop else "used")
+            elif stop and not was[1]:
+                self._say(*k, start, stop, "stopped using")
+
+    def _say(self, sensor, app, start, stop, verb):
+        name, path = _app_name(app)
+        what = SENSORS[sensor]
+        lasted = _dur(stop - start) if stop and stop >= start else ""
+        title = f"{name} {verb} the {what}"
+        if sensor != "location" and lasted:
+            title += f"  ({lasted})"
+        self.out(kind="privacy", sev="warn" if not stop and sensor != "location" else "note",
+                 t=stop if verb == "stopped using" else (start or time.time()),
+                 title=title, src=name, detail=path or app,
+                 fields={"App": name, "Path": path, "Package": "" if path else app,
+                         "Used": what, "For": lasted if sensor != "location" else ""})
+
+
+# ---------------------------------------------------------------------------
+# Hosts file, proxy and DNS: where the network sends you
+# ---------------------------------------------------------------------------
+
+TCPIP = r"SYSTEM\CurrentControlSet\Services\{}\Parameters\Interfaces"
+ADAPTERS = r"SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}"
+INTERNET = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+
+
+def _value(hive, path, name):
+    try:
+        with winreg.OpenKey(hive, path) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except OSError:
+        return None
+
+
+def _hosts_path():
+    base = _value(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "DataBasePath")
+    return os.path.join(os.path.expandvars(base or r"%SystemRoot%\System32\drivers\etc"), "hosts")
+
+
+def read_hosts(path):
+    """The lines that do something, comments dropped. None if unreadable, as
+    it is for a moment while an editor saves it."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            lines = [" ".join(ln.split("#", 1)[0].split()) for ln in fh]
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return None
+    return [ln for ln in lines if ln]
+
+
+def _read_proxy():
+    hk = winreg.HKEY_CURRENT_USER
+    on = _value(hk, INTERNET, "ProxyEnable")
+    return {"Proxy": str(_value(hk, INTERNET, "ProxyServer") or "") if on else "",
+            "Setup script": str(_value(hk, INTERNET, "AutoConfigURL") or "")}
+
+
+def _read_dns():
+    """{(family, adapter guid): servers} set by hand or by a program. The ones
+    a network hands out (DhcpNameServer) change with every network and aren't
+    anybody's doing."""
+    out = {}
+    for svc, fam in (("Tcpip", "IPv4"), ("Tcpip6", "IPv6")):
+        root = TCPIP.format(svc)
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, root) as k:
+                for i in range(winreg.QueryInfoKey(k)[0]):
+                    guid = winreg.EnumKey(k, i)
+                    v = _value(winreg.HKEY_LOCAL_MACHINE, f"{root}\\{guid}", "NameServer")
+                    if v:
+                        out[(fam, guid)] = ", ".join(re.split(r"[,\s]+", str(v).strip()))
+        except OSError:
+            continue
+    return out
+
+
+class SettingsWatcher(Watcher):
+    key = "netsettings"
+    label = "Hosts file, proxy and DNS servers"
+    INTERVAL = 4.0
+
+    def run(self):
+        self.hosts = _hosts_path()
+        self.detail = ("Compared every 4 seconds. DNS servers set on an adapter are shown; the ones a "
+                       "network hands out by itself are not. A VPN sets its own each time it connects.")
+        prev = (read_hosts(self.hosts), _read_proxy(), _read_dns())
+        while not self._stop.wait(self.INTERVAL):
+            hosts = read_hosts(self.hosts)
+            cur = (prev[0] if hosts is None else hosts, _read_proxy(), _read_dns())
+            self.compare(prev, cur)
+            prev = cur
+
+    def compare(self, prev, cur):
+        a, b = prev[0] or [], cur[0] or []
+        if prev[0] is not None and a != b:
+            added, gone = [x for x in b if x not in a], [x for x in a if x not in b]
+            n = [f"{len(v)} {w}" for v, w in ((added, "added"), (gone, "removed")) if v]
+            self.out(kind="network", sev="warn",
+                     title="Hosts file changed: " + (", ".join(n) or "lines reordered"),
+                     src="Hosts file", detail=" · ".join(["+ " + x for x in added[:20]] + ["- " + x for x in gone[:20]]),
+                     fields={"File": self.hosts, "Added": " · ".join(added[:60]), "Removed": " · ".join(gone[:60])})
+        for name in cur[1]:
+            was, now = prev[1].get(name, ""), cur[1][name]
+            if was != now:
+                label = "Proxy" if name == "Proxy" else "Proxy setup script"
+                self.out(kind="network", sev="warn" if now else "note",
+                         title=f"{label} set to {now}" if now else f"{label} turned off",
+                         src="Proxy", detail=f"was {was or 'off'}", fields={"Was": was or "off", "Now": now or "off"})
+        for k in sorted(cur[2].keys() | prev[2].keys()):
+            was, now = prev[2].get(k, ""), cur[2].get(k, "")
+            if was != now:
+                fam, guid = k
+                name = _value(winreg.HKEY_LOCAL_MACHINE, f"{ADAPTERS}\\{guid}\\Connection", "Name") or guid
+                self.out(kind="network", sev="warn" if now else "note",
+                         title=f"DNS servers on {name} set to {now}" if now else f"DNS servers on {name} back to automatic",
+                         src="DNS", detail=f"{fam}, was {was or 'automatic'}",
+                         fields={"Adapter": name, "Family": fam, "Was": was or "automatic", "Now": now or "automatic"})
+
+
+# ---------------------------------------------------------------------------
 # Drives, and what appears in their roots
 # ---------------------------------------------------------------------------
 

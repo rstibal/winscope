@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import winscope  # noqa: E402
 import winscope_classify as C  # noqa: E402
 import winscope_eventlog as E  # noqa: E402
+import winscope_files as F  # noqa: E402
 import winscope_watchers as W  # noqa: E402
 
 SAMPLE = """<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System>
@@ -176,6 +177,157 @@ class TestLiveLog(unittest.TestCase):
             cw.stop()
         finally:
             E.channel_enabled = real
+
+
+class TestFirewallAndNetwork(unittest.TestCase):
+    def one(self, prov, eid, **data):
+        return C.classify({"provider": prov, "id": eid, "level": 4, "data": data,
+                           "data_list": list(data.values())}, "First line.\nmore")
+
+    def test_rules(self):
+        r = self.one(C.FIREWALL, 2097, RuleName="Foo", Direction="1", Action="3")
+        self.assertEqual((r["kind"], r["sev"], r["src"]), ("security", "warn", "Firewall"))
+        self.assertEqual(r["title"], "Firewall rule added: Foo  (allow in)")
+        r = self.one(C.FIREWALL, 2097, RuleName="Foo", Direction="1", Action="2")
+        self.assertEqual(r["sev"], "note")
+        r = self.one(C.FIREWALL, 2052, RuleName="Foo", RuleId="{x}")
+        self.assertEqual(r["title"], "Firewall rule deleted: Foo")
+
+    def test_firewall_off_is_red(self):
+        r = self.one(C.FIREWALL, 2082, SettingType="1", SettingValue="00000000", Profiles="4")
+        self.assertEqual((r["sev"], r["title"]), ("high", "Firewall turned off for public networks"))
+        r = self.one(C.FIREWALL, 2082, SettingType="1", SettingValue="01000000", Profiles="4")
+        self.assertEqual((r["sev"], r["title"]), ("note", "Firewall turned on for public networks"))
+        r = self.one(C.FIREWALL, 2082, SettingType="5", SettingValue="00000000", Profiles="4")
+        self.assertEqual((r["sev"], r["title"]), ("warn", "First line."))
+
+    def test_boot_housekeeping_is_not_an_alarm(self):
+        self.assertIsNone(self.one(C.FIREWALL, 2059, **{"Store Type": "12"}))
+        self.assertEqual(self.one(C.FIREWALL, 2059, **{"Store Type": "2"})["sev"], "high")
+        self.assertIsNone(self.one(C.FIREWALL, 2083, SettingType="2", SettingValue="04000000"))
+
+    def test_network(self):
+        p = "Microsoft-Windows-NetworkProfile"
+        self.assertEqual(self.one(p, 10000, Name="Home")["title"], "Connected to Home")
+        self.assertIsNone(self.one(p, 10000, Name="Identifying..."))
+
+    def test_every_kind_is_on_the_page(self):
+        import winscope_ui as U
+        for k in C.KINDS:
+            self.assertIn(f"'{k}'", U.PAGE_HTML)
+            self.assertIn(f".pr.{k}{{", U.PAGE_HTML)
+
+
+class TestPrivacy(unittest.TestCase):
+    def setUp(self):
+        self.got = []
+        self.w = W.PrivacyWatcher(self.got.append)
+        self.w.told = {}
+
+    def test_microphone_start_and_stop(self):
+        k = ("microphone", "C:#Apps#Meet.exe")
+        self.w.compare({k: (100.0, 110.0)}, {k: (200.0, 0.0)})
+        self.w.compare({k: (200.0, 0.0)}, {k: (200.0, 265.0)})
+        self.assertEqual([e["title"] for e in self.got],
+                         ["Meet.exe started using the microphone", "Meet.exe stopped using the microphone  (1 min 5 s)"])
+        self.assertEqual([e["sev"] for e in self.got], ["warn", "note"])
+        self.assertEqual(self.got[0]["fields"]["Path"], r"C:\Apps\Meet.exe")
+
+    def test_use_between_two_looks_is_one_row(self):
+        k = ("webcam", "Microsoft.WindowsCamera_8wekyb3d8bbwe")
+        self.w.compare({}, {k: (200.0, 201.5)})
+        self.assertEqual([e["title"] for e in self.got], ["Microsoft.WindowsCamera used the camera  (1.5 s)"])
+
+    def test_location_is_not_repeated(self):
+        k = ("location", "C:#a#b.exe")
+        self.w.compare({}, {k: (1000.0, 1000.0)})
+        self.w.compare({k: (1000.0, 1000.0)}, {k: (1100.0, 1100.0)})
+        self.assertEqual(len(self.got), 1)
+        self.w.compare({k: (1100.0, 1100.0)}, {k: (1700.0, 1700.0)})
+        self.assertEqual(len(self.got), 2)
+
+
+class TestSettings(unittest.TestCase):
+    def test_hosts_file(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, "hosts")
+            self.assertEqual(W.read_hosts(p), [])
+            with open(p, "w") as fh:
+                fh.write("# comment\n\n127.0.0.1   a.test  # why\n")
+            self.assertEqual(W.read_hosts(p), ["127.0.0.1 a.test"])
+        finally:
+            shutil.rmtree(d)
+
+    def test_changes(self):
+        got = []
+        w = W.SettingsWatcher(got.append)
+        w.hosts = "hosts"
+        off = {"Proxy": "", "Setup script": ""}
+        w.compare((["1.1.1.1 a"], off, {}),
+                  (["1.1.1.1 a", "2.2.2.2 b"], {"Proxy": "p:8080", "Setup script": ""}, {("IPv4", "{x}"): "9.9.9.9"}))
+        self.assertEqual([e["title"] for e in got], ["Hosts file changed: 1 added", "Proxy set to p:8080",
+                                                     "DNS servers on {x} set to 9.9.9.9"])
+        w.compare((["a"], off, {}), (["a"], off, {}))
+        self.assertEqual(len(got), 3)
+
+
+class TestFiles(unittest.TestCase):
+    WHERE = {"c:\\users\\me\\downloads\\": "download", "c:\\program files\\": "folder",
+             "c:\\windows\\system32\\drivers\\": "driver"}
+
+    def sort(self, path, is_dir=False):
+        return F.sort_path(path, self.WHERE, lambda: is_dir)
+
+    def test_what_is_kept(self):
+        self.assertEqual(self.sort(r"C:\Users\me\Downloads\a.pdf"), "download")
+        self.assertEqual(self.sort(r"C:\Program Files\Foo", True), "folder")
+        self.assertEqual(self.sort(r"C:\Program Files\Foo\foo.exe"), "program")
+        self.assertEqual(self.sort(r"C:\Windows\System32\drivers\x.sys"), "driver")
+        self.assertEqual(self.sort(r"D:\tools\run.PS1"), "program")
+
+    def test_what_is_left_out(self):
+        for p in (r"C:\Users\me\Downloads\a.zip.crdownload", r"C:\Users\me\AppData\Local\x\Cache\a.dll",
+                  r"C:\Windows\WinSxS\a\b.dll", r"D:\notes\a.txt", r"D:\setup.exe",
+                  r"C:\Users\me\AppData\Local\Temp\_MEI123\a.exe", r"C:\Users\me\AppData\Local\Temp\x\a.dll",
+                  r"C:\Program Files\Foo\sub\notes"):
+            self.assertIsNone(self.sort(p, True), p)
+
+    def test_bucket(self):
+        self.assertEqual(F.bucket(r"C:\Program Files\Foo\bin\x\a.dll"), r"C:\Program Files\Foo")
+        self.assertEqual(F.bucket(r"C:\Users\me\AppData\Local\Programs\Foo\a.exe"),
+                         r"C:\Users\me\AppData\Local\Programs\Foo")
+
+    def test_live_burst_is_one_row(self):
+        got = []
+        d = os.path.realpath(tempfile.mkdtemp())
+        w = F.FilesWatcher(got.append, roots=[d])
+        w.QUIET = 0.6
+        w.start()
+        try:
+            for _ in range(50):
+                if w.trees:
+                    break
+                time.sleep(0.1)
+            time.sleep(0.3)
+            os.mkdir(os.path.join(d, "app"))
+            for i in range(20):
+                open(os.path.join(d, "app", f"p{i}.exe"), "w").close()
+                open(os.path.join(d, "app", f"p{i}.txt"), "w").close()
+            time.sleep(2.5)
+            self.assertEqual(len(got), 1, got)
+            self.assertEqual(got[0]["fields"]["Count"], 20)
+            self.assertIn("20 program files created in", got[0]["title"])
+            part = os.path.join(d, "app", "setup.tmp")
+            open(part, "w").close()
+            os.rename(part, os.path.join(d, "app", "setup.exe"))
+            time.sleep(2.5)
+            self.assertEqual(got[1]["title"], "New program file setup.exe")
+            self.assertEqual(got[1]["fields"]["Renamed from"], "setup.tmp")
+        finally:
+            w.stop()
+            time.sleep(0.8)
+            shutil.rmtree(d, ignore_errors=True)
 
 
 class TestTask(unittest.TestCase):

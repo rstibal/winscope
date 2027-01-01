@@ -12,15 +12,17 @@ is several a day), and a table of red rows reads as noise.
 
 from __future__ import annotations
 
+import ctypes
 import re
 
 KINDS = ["install", "update", "process", "service", "startup", "task",
-         "device", "power", "security", "crash", "files", "system"]
+         "device", "power", "security", "privacy", "network", "crash", "files", "system"]
 
 KIND_LABEL = {
     "install": "Install", "update": "Update", "process": "Process",
     "service": "Service", "startup": "Startup", "task": "Task",
     "device": "Device", "power": "Power", "security": "Security",
+    "privacy": "Privacy", "network": "Network",
     "crash": "Crash", "files": "Files", "system": "System",
 }
 
@@ -122,7 +124,70 @@ RULES = {
     ("Microsoft-Windows-Security-Auditing", 4698): ("task", "warn", "Scheduled task created: {TaskName}"),
     ("Microsoft-Windows-Security-Auditing", 4699): ("task", "warn", "Scheduled task deleted: {TaskName}"),
     ("Microsoft-Windows-Security-Auditing", 4702): ("task", "note", "Scheduled task changed: {TaskName}"),
+
+    ("Microsoft-Windows-NetworkProfile", 10000): ("network", "note", "Connected to {Name}"),
+    ("Microsoft-Windows-NetworkProfile", 10001): ("network", "note", "Disconnected from {Name}"),
+    ("Microsoft-Windows-WLAN-AutoConfig", 8001): ("network", "note", "Wi-Fi joined {SSID}"),
+    ("Microsoft-Windows-WLAN-AutoConfig", 8002): ("network", "warn", "Wi-Fi couldn't join {SSID}"),
+    ("Microsoft-Windows-WLAN-AutoConfig", 8003): ("network", "note", "Wi-Fi left {SSID}"),
 }
+
+FIREWALL = "Microsoft-Windows-Windows Firewall With Advanced Security"
+FW_ADDED, FW_CHANGED, FW_DELETED = (2004, 2071, 2097), (2005, 2073, 2099), (2006, 2052)
+FW_RESET = {2032: "The firewall was reset to its defaults", 2060: "The firewall was reset to its defaults",
+            2033: "All firewall rules were deleted", 2059: "All firewall rules were deleted"}
+
+
+def indirect(s):
+    """'@FirewallAPI.dll,-25000' and '@{package?ms-resource://...}' are how
+    Windows stores a name it translates on display; this looks it up."""
+    if not (s or "").startswith("@"):
+        return s or ""
+    buf = ctypes.create_unicode_buffer(512)
+    try:
+        if ctypes.windll.shlwapi.SHLoadIndirectString(ctypes.c_wchar_p(s), buf, 512, None) == 0 and buf.value:
+            return buf.value
+    except Exception:
+        pass
+    m = re.match(r"@\{([^_?}]+)", s)
+    return m.group(1) if m else s
+
+
+def firewall_routine(eid, d):
+    """Housekeeping that reads like news. Half a minute after every boot
+    Windows empties store 12, a working copy, and logs it as "All rules have
+    been deleted"; and setting 2 is only which profile is current, which
+    flips with every VPN or Wi-Fi change."""
+    return (eid in (2033, 2059) and d.get("Store Type") == "12") or \
+           (eid in (2002, 2083) and d.get("SettingType") == "2")
+
+
+def firewall(eid, d):
+    """-> (severity, title) for a firewall event, or None for the message's
+    own first line. A new or changed rule that lets others connect in is the
+    one worth an orange mark; the firewall going off is worth a red one."""
+    if eid in FW_RESET:
+        return "high", FW_RESET[eid]
+    if eid in (2002, 2003, 2082, 2083):
+        # Setting 1 in a profile is the firewall itself (MS-FASP ENABLE_FW).
+        if eid in (2003, 2082) and d.get("SettingType") == "1":
+            bits = int(d.get("Profiles") or 0) if (d.get("Profiles") or "").isdigit() else 0
+            who = [n for b, n in ((1, "domain"), (2, "private"), (4, "public")) if bits & b]
+            off = not (d.get("SettingValue") or "").strip("0")
+            return ("high" if off else "note",
+                    f"Firewall turned {'off' if off else 'on'}"
+                    + (f" for {' and '.join(who)} networks" if who else ""))
+        return "warn", ""
+    name = indirect(d.get("RuleName")) or d.get("RuleId") or "a rule"
+    if eid in FW_DELETED:
+        return "note", f"Firewall rule deleted: {name}"
+    if eid in FW_ADDED + FW_CHANGED:
+        way = {"1": "in", "2": "out"}.get(d.get("Direction"), "")
+        act = {"2": "block", "3": "allow"}.get(d.get("Action"), "")
+        what = f"  ({act} {way})" if way and act else ""
+        return ("warn" if (way, act) == ("in", "allow") else "note",
+                f"Firewall rule {'added' if eid in FW_ADDED else 'changed'}: {name}{what}")
+    return None
 
 # Provider -> kind, for events with no rule of their own.
 PROVIDER_KIND = {
@@ -138,11 +203,19 @@ PROVIDER_KIND = {
     "Microsoft-Windows-Kernel-PnP": "device", "Microsoft-Windows-UserPnp": "device",
     "Microsoft-Windows-DriverFrameworks-UserMode": "device",
     "Microsoft-Windows-TaskScheduler": "task",
+    "Microsoft-Windows-Windows Firewall With Advanced Security": "security",
+    "Microsoft-Windows-NetworkProfile": "network", "Microsoft-Windows-WLAN-AutoConfig": "network",
 }
+
+NICE_SOURCE = {"Microsoft-Windows-Windows Firewall With Advanced Security": "Firewall",
+               "Microsoft-Windows-WLAN-AutoConfig": "Wi-Fi",
+               "Microsoft-Windows-NetworkProfile": "Network"}
 
 # Short names for the Source column, so "Microsoft-Windows-" doesn't eat it.
 def short_provider(p):
     p = p or ""
+    if p in NICE_SOURCE:
+        return NICE_SOURCE[p]
     for pre in ("Microsoft-Windows-", "Microsoft-"):
         if p.startswith(pre):
             return p[len(pre):]
@@ -208,10 +281,16 @@ class _Safe(dict):
 
 
 def classify(ev, msg):
-    """-> dict(kind, sev, title, src, detail) for one parsed event-log event."""
+    """-> dict(kind, sev, title, src, detail) for one parsed event-log event,
+    or None for one that says nothing."""
     prov = ev.get("provider", "")
     eid = ev.get("id", 0)
     lvl = ev.get("level", 4)
+    if prov == "Microsoft-Windows-NetworkProfile" and \
+            (ev.get("data") or {}).get("Name", "").endswith(("...", "…")):
+        return None     # "Identifying...", a moment before the real name
+    if prov == FIREWALL and firewall_routine(eid, ev.get("data") or {}):
+        return None
     f = _fields(ev, msg)
     rule = RULES.get((prov, eid))
     if rule:
@@ -222,6 +301,9 @@ def classify(ev, msg):
         kind = PROVIDER_KIND.get(prov, "system")
         sev = "high" if lvl == 1 else ("warn" if lvl in (2, 3) else "note")
         title = f["msg1"]
+        if prov == FIREWALL:
+            sev, t = firewall(eid, ev.get("data") or {}) or (sev, "")
+            title = t or title
     if not title:
         # No message text registered: name the provider and show its data.
         lst = [x for x in ev.get("data_list") or [] if x and not x.startswith("S-1-")]

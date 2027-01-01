@@ -4,7 +4,8 @@ WinScope - a live view of what Windows is doing.
 
 Installs and removals, updates, programs starting and exiting, services,
 things set to start with Windows, scheduled tasks, devices and drives,
-sleep and power, crashes, Defender and sign-ins: read from the Event Log as
+sleep and power, crashes, Defender and sign-ins, camera and microphone use,
+firewall and network changes, new programs and downloads: read from the Event Log as
 it is written, plus a few watchers for what the Event Log doesn't say. Shown
 in a browser dashboard on 127.0.0.1, with a tray icon.
 
@@ -35,7 +36,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 DEFAULT_PORT = 8478   # NetScope is 8477
 MAX_EVENTS = 20000
 
@@ -273,10 +274,14 @@ class Handler(BaseHTTPRequestHandler):
 def start_sources(store, backfill):
     import winscope_eventlog as EL
     from winscope_classify import classify
-    from winscope_watchers import DriveWatcher, ProcessWatcher, ProgramsWatcher, StartupWatcher
+    from winscope_files import FilesWatcher
+    from winscope_watchers import (DriveWatcher, PrivacyWatcher, ProcessWatcher, ProgramsWatcher,
+                                   SettingsWatcher, StartupWatcher)
 
     def on_event(parsed, msg, xml, backfill_flag):
         c = classify(parsed, msg)
+        if not c:
+            return
         fields = {"Log": parsed["channel"], "Provider": parsed["provider"],
                   "Event ID": parsed["id"], "Level": parsed["level"],
                   "Process id": parsed["pid"], "User": EL.sid_name(parsed["user_sid"])}
@@ -289,7 +294,8 @@ def start_sources(store, backfill):
 
     sources = []
     for w in (ProcessWatcher(store.add), ProgramsWatcher(store.add),
-              StartupWatcher(store.add), DriveWatcher(store.add)):
+              StartupWatcher(store.add), DriveWatcher(store.add), FilesWatcher(store.add),
+              PrivacyWatcher(store.add), SettingsWatcher(store.add)):
         w.start()
         sources.append(w)
     for spec in EL.CHANNELS:
@@ -327,6 +333,13 @@ class DemoSource:
         ("crash", "warn", "ExampleApp.exe crashed", "Application Error"),
         ("power", "note", "Woke from sleep", "Power-Troubleshooter"),
         ("security", "warn", "Failed sign-in for rob", "Security-Auditing"),
+        ("security", "warn", "Firewall rule added: ExampleApp  (allow in)", "Firewall"),
+        ("privacy", "warn", "ExampleMeet.exe started using the microphone", "ExampleMeet.exe"),
+        ("privacy", "note", "ExampleMeet.exe stopped using the microphone  (12 min 4 s)", "ExampleMeet.exe"),
+        ("network", "note", "Wi-Fi joined ExampleNet", "Wi-Fi"),
+        ("network", "warn", "Hosts file changed: 1 added", "Hosts file"),
+        ("files", "note", "New in Downloads: ExampleSetup.exe", "Downloads"),
+        ("files", "note", "214 program files created in C:\\Program Files\\Example", "Program files"),
     ]
 
     def _run(self):

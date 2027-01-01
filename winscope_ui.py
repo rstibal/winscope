@@ -37,6 +37,7 @@ html[data-theme="light"]{
   --k-install:var(--http); --k-update:var(--dns); --k-process:var(--tcp);
   --k-service:var(--udp); --k-startup:var(--out); --k-task:var(--other);
   --k-device:var(--tls); --k-power:var(--arp); --k-security:var(--smb);
+  --k-privacy:var(--out); --k-network:var(--in);
   --k-crash:var(--high); --k-files:var(--quic); --k-system:var(--other);
 }
 *{box-sizing:border-box}
@@ -164,6 +165,8 @@ td.src{color:var(--fg)}
 .pr.device{color:var(--k-device);background:#3fb9501a;border-color:#3fb95033}
 .pr.power{color:var(--k-power);background:#8b97a81a;border-color:#8b97a833}
 .pr.security{color:var(--k-security);background:#db61a21a;border-color:#db61a233}
+.pr.privacy{color:var(--k-privacy);background:#f0883e1a;border-color:#f0883e33}
+.pr.network{color:var(--k-network);background:#3fb9501a;border-color:#3fb95033}
 .pr.crash{color:var(--k-crash);background:#f851491a;border-color:#f8514933}
 .pr.files{color:var(--k-files);background:#56d4dd1a;border-color:#56d4dd33}
 .pr.system{color:var(--k-system);background:#6e76811a;border-color:#6e768133}
@@ -322,7 +325,7 @@ details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter
   &nbsp; <b>Severity</b> <code class="k">sev:warn</code> (warn and high) <code class="k">sev:high</code>
   &nbsp; <b>Source</b> <code class="k">src:defender</code>
   &nbsp; <b>Keys</b> <code class="k">/</code> filter <code class="k">Esc</code> clear <code class="k">space</code> pause <code class="k">↑ ↓</code> move
-  <br><b>Kinds</b> install · update · process · service · startup · task · device · power · security · crash · files · system
+  <br><b>Kinds</b> install · update · process · service · startup · task · device · power · security · privacy · network · crash · files · system
   — click a kind in the footer to hide or show it.
 </div>
 
@@ -380,7 +383,7 @@ details summary{cursor:pointer;color:var(--dim);font:600 11px var(--sans);letter
 'use strict';
 const $ = id => document.getElementById(id);
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
-const KINDS = ['install','update','process','service','startup','task','device','power','security','crash','files','system'];
+const KINDS = ['install','update','process','service','startup','task','device','power','security','privacy','network','crash','files','system'];
 const ROW_H = 25, OVERSCAN = 30;
 
 let all = [];          // every event the page has, sorted by time

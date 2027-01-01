@@ -29,7 +29,7 @@ python make_appicon.py
 set COMMON=--noconfirm --clean --onefile --icon winscope.ico ^
   --hidden-import winscope_ui --hidden-import winscope_tray ^
   --hidden-import winscope_eventlog --hidden-import winscope_classify ^
-  --hidden-import winscope_watchers --collect-submodules pystray
+  --hidden-import winscope_watchers --hidden-import winscope_files --collect-submodules pystray
 
 echo.
 echo === Building WinScope.exe ===
