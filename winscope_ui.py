@@ -760,7 +760,7 @@ const ST = {ok:'watching', admin:'needs admin', off:'log is off', error:'error',
 function autostartHTML(as, admin){
   const cli = esc(as.cli || 'WinScope.exe');
   const trayItem = '<b>Start with Windows</b> in the tray menu' +
-    (admin ? '' : ' (after <b>Restart as administrator</b>)');
+    (admin ? '' : ' (Windows asks for administrator rights)');
   let h = '<div class="sec"><h4>Start with Windows</h4>';
   if (!as.supported){
     h += '<div class="io">Windows only.</div>';
