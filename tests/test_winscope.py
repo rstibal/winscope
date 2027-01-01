@@ -377,6 +377,73 @@ class TestTask(unittest.TestCase):
         self.assertIn("administrator", msg)
 
 
+class TestTrayMenu(unittest.TestCase):
+    """0.6.0: the menu matches NetScope's, and Start with Windows elevates
+    only itself when WinScope isn't elevated."""
+
+    def _labels(self, **kw):
+        import types
+        from unittest import mock
+        import winscope_tray as T
+
+        class Item:
+            def __init__(self, text, action=None, default=False, checked=None):
+                self.text, self.checked = text, checked
+
+            def label(self):
+                return self.text(None) if callable(self.text) else self.text
+
+        class Menu:
+            SEPARATOR = Item("---")
+
+            def __init__(self, *items):
+                self.items = items
+
+        class Icon:
+            def __init__(self, name, icon, title, menu):
+                self.menu = menu
+
+            def run(self):
+                pass
+
+        fake = types.SimpleNamespace(MenuItem=Item, Menu=Menu, Icon=Icon)
+        tr = T.Tray("http://x", on_quit=lambda: None, **kw)
+        with mock.patch.object(T, "pystray", fake, create=True), \
+                mock.patch.object(T, "TRAY_OK", True), mock.patch.object(T.threading, "Thread"):
+            tr.run()
+        return [i.label() for i in tr.icon.menu.items]
+
+    def test_menu_matches_netscope(self):
+        self.assertEqual(self._labels(), ["Open dashboard", "Pause watching", "Start with Windows",
+                                          "Show console", "---", "Quit"])
+        got = self._labels(on_elevate=lambda: True)
+        self.assertEqual(got[2:4], ["Start with Windows", "Restart as administrator"])
+        self.assertNotIn("Start with Windows", self._labels(autostart=False))
+
+    def _toggle(self, elevated, exists, run=(True, 0)):
+        from unittest import mock
+        import winscope_tray as T
+        calls = []
+        with mock.patch.object(T, "task_exists", return_value=exists), \
+                mock.patch.object(T, "install_task", side_effect=lambda: calls.append("install") or (True, "x")), \
+                mock.patch.object(T, "remove_task", side_effect=lambda: calls.append("remove") or (True, "")), \
+                mock.patch.object(T, "run_elevated", side_effect=lambda a: calls.append(a) or run):
+            return T.toggle_start_with_windows(elevated), calls
+
+    def test_switch(self):
+        r, c = self._toggle(True, False)
+        self.assertEqual((r[0], c), (True, ["install"]))
+        r, c = self._toggle(False, False)
+        self.assertEqual((r[0], c), (True, [["--install-task", "--quiet"]]))
+        r, c = self._toggle(False, True)
+        self.assertEqual(c, [["--remove-task", "--quiet"]])
+        r, c = self._toggle(False, False, run=(False, None))      # UAC declined
+        self.assertEqual(r, (True, ""))
+        r, c = self._toggle(False, False, run=(True, 1))
+        self.assertFalse(r[0])
+        self.assertIn("logon task", r[1])
+
+
 class TestServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

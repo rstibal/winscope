@@ -47,8 +47,10 @@ Most of WinScope needs no administrator rights. The Security log does: use
 
 **Start with Windows** in the tray menu registers a scheduled task named
 `WinScope` that starts `WinScopeTray.exe --tray --quiet` as administrator at
-sign-in with no UAC prompt, the way NetScope's task does. Changing it needs
-WinScope to be running as administrator. From a prompt:
+sign-in with no UAC prompt, the way NetScope's task does. If WinScope isn't
+running as administrator, clicking it asks for administrator rights for that
+one change (a UAC prompt) instead of restarting WinScope. Demo mode doesn't
+show it. The tray menu is NetScope's, item for item. From a prompt:
 
 ```
 WinScope.exe --install-task      (run as administrator)
@@ -107,6 +109,14 @@ python tests\test_winscope.py
 ```
 
 ## Version history
+
+**0.6.0**: **Start with Windows no longer needs Restart as administrator
+first.** Clicked while WinScope isn't elevated, it asks for administrator
+rights for that one change (a UAC prompt) and WinScope keeps running as it
+was. NetScope 1.55.0 gets the same item, and the two tray menus now match.
+Both follow one rule: ask for administrator rights only for what needs them,
+which is why WinScope still starts without them (most of it works) while
+NetScope asks at launch (capture can't). Demo mode has no Start with Windows.
 
 **0.5.0**: **Five more things to watch.** Camera, microphone and location use
 (the new **privacy** kind); networks and Wi-Fi joined and left, and changes to

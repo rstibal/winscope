@@ -91,6 +91,17 @@ NetScope": a task with `HighestAvailable`, written from XML (no 72-hour
 limit, no battery rules) via a file in `%SystemRoot%\Temp`. Installing it
 deletes the Run value so two copies never start.
 
+**Start with Windows elevates only itself (0.6.0).** Clicked while WinScope
+isn't elevated, `toggle_start_with_windows()` runs WinScope's own
+`--install-task`/`--remove-task --quiet` through `run_elevated()` (one UAC
+prompt, hidden, waited on) instead of telling Rob to Restart as administrator
+first. `--quiet` keeps that run from showing its own message box. It is the
+same code as NetScope's (1.55), so change both. The menus match item for
+item; the manifests differ on purpose, by least privilege: NetScope can't
+capture unelevated and asks at launch, WinScope mostly works unelevated and
+doesn't. Don't make either match the other there. No Start with Windows in
+demo mode.
+
 **`C:\WinScope` and `C:\NetScope` are locked to administrators.** Both
 inherited `Authenticated Users: Modify` from `C:\`, so anything running as
 Rob could swap the tray .exe and be started elevated at the next sign-in.

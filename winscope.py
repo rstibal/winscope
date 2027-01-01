@@ -36,7 +36,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 DEFAULT_PORT = 8478   # NetScope is 8477
 MAX_EVENTS = 20000
 
@@ -387,7 +387,9 @@ def main(argv=None):
         print(text, flush=True)
         # Started elevated from a shortcut or UAC, the console is ours and
         # closes the moment we return: say it in a box too.
-        if T.owns_console() or args.tray:
+        # --quiet: run by the tray's Start with Windows, which says nothing
+        # on success and shows its own box on failure.
+        if (T.owns_console() or args.tray) and not args.quiet:
             T.message_box("WinScope", text, error=not ok)
         return 0 if ok else 1
 
@@ -433,7 +435,8 @@ def main(argv=None):
         import winscope_tray as T
         T.hide_console()
         tray = T.Tray(url, on_quit=quit_all, on_toggle=app.toggle, status_fn=app.status,
-                      on_elevate=(None if app.admin else relaunch_as_admin))
+                      on_elevate=(None if app.admin else relaunch_as_admin),
+                      autostart=not args.demo)
         if tray.run():
             return 0
         print(f"Tray unavailable ({T.TRAY_ERROR}); running in this console. Ctrl+C to stop.")

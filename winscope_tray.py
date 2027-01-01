@@ -302,6 +302,71 @@ def remove_task():
     return True, ""
 
 
+def run_elevated(extra_args, timeout=120):
+    """
+    Run this program again as administrator with `extra_args`, hidden, and
+    wait for it: (started, exit_code). started is False when the UAC prompt
+    was declined. The tray switches Start with Windows this way, so only the
+    one action that needs administrator rights gets them, not the whole app.
+    Kept the same as NetScope's.
+    """
+    if os.name != "nt":
+        return False, None
+    from ctypes import wintypes
+
+    class SEI(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", ctypes.c_ulong),
+                    ("hwnd", wintypes.HWND), ("lpVerb", wintypes.LPCWSTR),
+                    ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+                    ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int),
+                    ("hInstApp", wintypes.HINSTANCE), ("lpIDList", ctypes.c_void_p),
+                    ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+                    ("dwHotKey", wintypes.DWORD), ("hIcon", wintypes.HANDLE),
+                    ("hProcess", wintypes.HANDLE)]
+
+    if getattr(sys, "frozen", False):
+        exe, args = sys.executable, list(extra_args)
+    else:
+        exe, args = sys.executable, [os.path.abspath(sys.argv[0])] + list(extra_args)
+    SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NOASYNC, SW_HIDE = 0x40, 0x100, 0
+    sei = SEI(cbSize=ctypes.sizeof(SEI), fMask=SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+              lpVerb="runas", lpFile=exe,
+              lpParameters=" ".join(f'"{a}"' for a in args), nShow=SW_HIDE)
+    try:
+        if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei)) or not sei.hProcess:
+            return False, None
+        k32 = ctypes.windll.kernel32
+        k32.WaitForSingleObject(sei.hProcess, int(timeout * 1000))
+        code = wintypes.DWORD()
+        k32.GetExitCodeProcess(sei.hProcess, ctypes.byref(code))
+        k32.CloseHandle(sei.hProcess)
+        return True, code.value
+    except Exception:
+        return False, None
+
+
+def toggle_start_with_windows(elevated):
+    """
+    Switch the logon task, from the tray: in this process when it is
+    elevated, otherwise through one elevated, quiet run of --install-task or
+    --remove-task. (ok, message); a declined UAC prompt is (True, "") and
+    changes nothing.
+    """
+    on = task_exists(0)
+    if elevated:
+        return remove_task() if on else install_task()
+    started, code = run_elevated(["--remove-task" if on else "--install-task", "--quiet"])
+    _task_cache["value"] = None
+    _status_cache["value"] = None
+    if not started:
+        return True, ""
+    if code != 0:
+        return False, ("Windows would not " + ("remove" if on else "create") +
+                       " the WinScope logon task. Run WinScope.exe --install-task "
+                       "from an administrator prompt to see why.")
+    return True, ""
+
+
 # ---------------------------------------------------------------------------
 # Icon
 # ---------------------------------------------------------------------------
@@ -347,8 +412,11 @@ def make_icon(state="idle", size=64):
 # ---------------------------------------------------------------------------
 
 class Tray:
-    def __init__(self, url, on_quit, on_toggle=None, status_fn=None, on_elevate=None):
+    def __init__(self, url, on_quit, on_toggle=None, status_fn=None, on_elevate=None,
+                 autostart=True):
         self.url = url
+        # False in demo mode, which registers nothing on this machine.
+        self.autostart = autostart
         self.on_quit = on_quit
         self.on_toggle = on_toggle
         self.on_elevate = on_elevate
@@ -366,9 +434,16 @@ class Tray:
         self._apply(self.status_fn() or {})
 
     def _autostart(self, *_):
-        ok, msg = remove_task() if task_exists(0) else install_task()
-        if not ok:
-            fatal_message("WinScope", msg + ("\n\nUse Restart as administrator first." if not is_admin() else ""))
+        # Off the menu's thread: a UAC prompt can sit there for a while. Not
+        # elevated, only this switch is elevated (one UAC prompt), rather than
+        # asking for Restart as administrator first (0.6.0, as NetScope).
+        def go():
+            ok, msg = toggle_start_with_windows(is_admin())
+            if not ok:
+                fatal_message("WinScope", msg)
+            if self.icon:
+                self.icon.update_menu()
+        threading.Thread(target=go, daemon=True, name="tray-autostart").start()
 
     def _elevate(self, *_):
         if self.on_elevate and self.on_elevate():
@@ -406,9 +481,10 @@ class Tray:
             pystray.MenuItem("Open dashboard", self._open, default=True),
             pystray.MenuItem(lambda _: "Resume watching" if self.state == "off" else "Pause watching",
                              self._toggle),
-            pystray.MenuItem("Start with Windows", self._autostart,
-                             checked=lambda _: task_exists()),
         ]
+        if self.autostart:
+            items.append(pystray.MenuItem("Start with Windows", self._autostart,
+                                          checked=lambda _: task_exists()))
         if self.on_elevate:
             items.append(pystray.MenuItem("Restart as administrator", self._elevate))
         items += [pystray.MenuItem("Show console", lambda *_: show_console()),
